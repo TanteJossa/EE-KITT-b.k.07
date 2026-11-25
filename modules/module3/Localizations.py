@@ -71,26 +71,29 @@ class Localization:
     
     # Cut the recording to the latest complete pulse
     cut_recording, start, stop = ChannelMath.cut_signals(recording, self.N_seg)
-    # Use the reference pulse that __init__ took from the reference signal
-    ref_pulse = self.ref_pulse
 
-    tdoas = self.calculate_tdoas(cut_recording, ref_pulse)
-    
+    tdoas = self.calculate_tdoas(cut_recording, self.ref_pulse)
+
+    # compare the measured tdoas with the grid and return the best point
+    return self.compare_tdoas(tdoas)
+
+  def compare_tdoas(self, tdoas):
+    # compare the measured tdoas with every point in the grid
     x_coarse = np.arange(0, 461, self.step)
     y_coarse = np.arange(0, 461, self.step)
-    
+
     smallest_error = np.inf
     best_position = (0, 0)
     # scan over coarse grid
     for x in x_coarse:
         for y in y_coarse:
-                
+
             true_tdoas = self.make_true_tdoas(np.array([x, y, 35]), M_loc)
             error = np.linalg.norm(tdoas - true_tdoas)
             if error < smallest_error:
                 smallest_error = error
                 best_position = (x, y)
-    
+
     return (float(best_position[0]), float(best_position[1]))
 
   def make_true_tdoas(self, x_pos, M_loc):
@@ -266,7 +269,9 @@ class LocalizationCh2ParabolicFastGrid(LocalizationCh2ParabolicFast):
     def locate(self, recording):
         cut_recording, start, stop = ChannelMath.cut_signals(recording, self.N_seg)
         tdoas = self.calculate_tdoas(cut_recording, self.ref_pulse)
+        return self.compare_tdoas(tdoas)
 
+    def compare_tdoas(self, tdoas):
         # compare the measured tdoas with every stored true tdoa
         smallest_error = np.inf
         best_index = 0
@@ -280,4 +285,26 @@ class LocalizationCh2ParabolicFastGrid(LocalizationCh2ParabolicFast):
 
         x, y = self.grid_points[best_index]
         return (float(x), float(y))
+
+
+# speed option 3: skip cut_signals. the beacon repeats every N_seg samples,
+# so the last N_seg samples are always one complete pulse.
+# this one is on top of the normal ch2 + parabolic class
+class LocalizationCh2ParabolicNoCut(LocalizationCh2Parabolic):
+
+    def locate(self, recording):
+        # no need to search for the pulse, just take the last period
+        cut_recording = recording[-self.N_seg:, :]
+        tdoas = self.calculate_tdoas(cut_recording, self.ref_pulse)
+        return self.compare_tdoas(tdoas)
+
+
+# the same last-pulse trick, but on top of the fast grid class
+class LocalizationCh2ParabolicFastGridNoCut(LocalizationCh2ParabolicFastGrid):
+
+    def locate(self, recording):
+        # no need to search for the pulse, just take the last period
+        cut_recording = recording[-self.N_seg:, :]
+        tdoas = self.calculate_tdoas(cut_recording, self.ref_pulse)
+        return self.compare_tdoas(tdoas)
 

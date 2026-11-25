@@ -14,8 +14,10 @@ if __name__ == "__main__":
         Localizations.LocalizationCh2,
         Localizations.LocalizationParabolic,
         Localizations.LocalizationCh2Parabolic,
+        Localizations.LocalizationCh2ParabolicNoCut,
         Localizations.LocalizationCh2ParabolicFast,
-        Localizations.LocalizationCh2ParabolicFastGrid
+        Localizations.LocalizationCh2ParabolicFastGrid,
+        Localizations.LocalizationCh2ParabolicFastGridNoCut
     ]
 
     # Coordinates of the recordings
