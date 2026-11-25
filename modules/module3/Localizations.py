@@ -333,10 +333,98 @@ class LocalizationCh2ParabolicFastGridNoCutVector(LocalizationCh2ParabolicFastGr
         self.grid_tdoas = np.array(self.grid_tdoas)
 
     def compare_tdoas(self, tdoas):
-        # one error per grid point, then pick the smallest
+        # grid_tdoas is (n_points, 5) and tdoas is (5,).
+        # numpy broadcasts tdoas to every row, so we subtract the same
+        # measured tdoa from all points at once.
+        # norm over axis=1 gives one error per point.
         errors = np.linalg.norm(self.grid_tdoas - tdoas, axis=1)
         best_index = int(np.argmin(errors))
 
         x, y = self.grid_points[best_index]
         return (float(x), float(y))
+
+
+# accuracy option 1: coarse grid + local fine grid
+#
+# the coarse class returns the best point on a 5 cm grid, so the answer is
+# always on a 5 cm step. here we take that point and search again on a
+# smaller 0.5 cm grid around it.
+#
+# before:
+#   best = compare_tdoas(tdoas)          # best 5 cm point
+#
+# now:
+#   coarse = compare_tdoas(tdoas)        # same best 5 cm point
+#   best = refine_tdoas(tdoas, coarse)   # 0.5 cm points around it
+class LocalizationCh2ParabolicFastGridNoCutVectorRefine(LocalizationCh2ParabolicFastGridNoCutVector):
+
+    def compare_tdoas(self, tdoas):
+        # first the normal coarse search
+        x_coarse, y_coarse = super().compare_tdoas(tdoas)
+
+        # then look closer around the coarse point
+        return self.refine_tdoas(tdoas, x_coarse, y_coarse)
+
+    def refine_tdoas(self, tdoas, x_center, y_center):
+        # small 0.5 cm grid around the coarse point
+        x_fine = np.arange(x_center - self.step, x_center + self.step + 0.01, 0.5)
+        y_fine = np.arange(y_center - self.step, y_center + self.step + 0.01, 0.5)
+        x_fine = x_fine[(x_fine >= 0) & (x_fine <= 460)]
+        y_fine = y_fine[(y_fine >= 0) & (y_fine <= 460)]
+
+        # meshgrid makes every (x, y) combination.
+        # simple example with x = [1, 2] and y = [10, 20]:
+        #   X = [[1, 1],
+        #        [2, 2]]       # x repeated over the columns
+        #   Y = [[10, 20],
+        #        [10, 20]]     # y repeated over the rows
+        X, Y = np.meshgrid(x_fine, y_fine, indexing="ij")
+
+        # ravel turns a 2D array into one long list, row by row:
+        #   X.ravel() = [1, 1, 2, 2]
+        #   Y.ravel() = [10, 20, 10, 20]
+        #
+        # stack puts the columns next to each other, so each row is one point:
+        #   points = [[1, 10, 35],
+        #             [1, 20, 35],
+        #             [2, 10, 35],
+        #             [2, 20, 35]]
+        points = np.stack([X.ravel(), Y.ravel(), np.full(X.size, 35)], axis=1)
+        true_tdoas = self.make_true_tdoas_grid(points, M_loc)
+
+        # one error per point, then argmin gives the index of the best one.
+        # X.ravel()[best] and Y.ravel()[best] give its x and y back.
+        errors = np.linalg.norm(true_tdoas - tdoas, axis=1)
+        best = int(np.argmin(errors))
+
+        return (float(X.ravel()[best]), float(Y.ravel()[best]))
+
+    def make_true_tdoas_grid(self, points, M_loc):
+        # points is (n_points, 3) and M_loc is (5, 3).
+        # points[:, np.newaxis, :] makes it (n_points, 1, 3)
+        # M_loc[np.newaxis, :, :] makes it (1, 5, 3)
+        # numpy broadcasts them to (n_points, 5, 3), so for every point it
+        # subtracts every microphone position.
+        #
+        # simple example with 2 points and 2 mics (z = 0 here to keep it easy):
+        #   points = [[0, 0, 0],
+        #             [1, 1, 0]]
+        #   M_loc  = [[0, 0, 0],
+        #             [3, 0, 0]]
+        #
+        #   points[:, None, :] - M_loc[None, :, :]
+        #   = [[[ 0, 0, 0], [-3, 0, 0]],
+        #      [[ 1, 1, 0], [-2, 1, 0]]]
+        #
+        # norm(..., axis=2) takes the length of every 3D vector:
+        #   d = [[0.00, 3.00],
+        #        [1.41, 2.24]]
+        # so d[i, j] is the distance from point i to mic j.
+        d = np.linalg.norm(points[:, np.newaxis, :] - M_loc[np.newaxis, :, :], axis=2)
+
+        toa = d / (343 * 100) * self.Fs
+
+        # toa[:, :1] is the toa of mic 0, shape (n_points, 1).
+        # subtracting it from every column gives the tdoa relative to mic 0.
+        return toa - toa[:, :1]
 
