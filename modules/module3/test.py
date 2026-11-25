@@ -6,10 +6,14 @@ import TestBench
 
 if __name__ == "__main__":
 
-    localizations = [Localizations.Localization,
-                    Localizations.LocalizationCh2,
-                    Localizations.LocalizationParabolic,
-                    Localizations.LocalizationCh2Parabolic]
+    localizations = [
+        # Localizations.Localization,
+        # Localizations.LocalizationCh2,
+        # Localizations.LocalizationParabolic,
+        Localizations.LocalizationCh2Parabolic,
+        # Localizations.LocalizationCh2Parabolic, optimized speed with option one
+        
+    ]
 
     # Coordinates of the recordings
     record_x = [230, 50, 320, 155, 355, 400, 100]
@@ -29,6 +33,7 @@ if __name__ == "__main__":
         recordings_with_true_positions.append((filenames[i], (record_x, record_y)))
         
     for localization in localizations:
-        TestBench.test_bench(recordings_with_true_positions, localization, refsignal, Fs)
+        # TestBench.test_bench(recordings_with_true_positions, localization, refsignal, Fs)
+        TestBench.speed_test(recordings_with_true_positions, localization, refsignal, Fs)
 
   # TODO: also print the true location, and the error

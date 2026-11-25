@@ -53,3 +53,28 @@ def test_bench(recordings_with_true_positions, loc_class, refsignal, Fs):
 
 
     return est_x, est_y, err
+
+
+def speed_test(recordings_with_true_positions, loc_class, refsignal, Fs, runs=5):
+    # speed test: time locate() a few times on one recording
+    print("speed test for", loc_class.__name__)
+
+    f = recordings_with_true_positions[0][0]
+    rec = wavfile.read(f)[1]
+
+    times = []
+    for r in range(runs):
+        # make a new object every run, the setup time is not counted
+        loc = loc_class(refsignal, Fs, 5000, 2500, 2)
+        t0 = time.perf_counter()
+        x, y = loc.locate(rec)
+        t1 = time.perf_counter()
+        times.append(t1 - t0)
+        print(f"run {r + 1}: {round(t1 - t0, 4)} s")
+
+    times = np.array(times)
+    print("mean time :", round(np.mean(times), 4), "s")
+    print("min time  :", round(np.min(times), 4), "s")
+    print("max time  :", round(np.max(times), 4), "s")
+
+    return times
