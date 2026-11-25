@@ -1,0 +1,578 @@
+{
+  "Localization": {
+    "speed": {
+      "runs_s": [
+        0.1896,
+        0.1942,
+        0.1945,
+        0.1923,
+        0.2006
+      ],
+      "mean_s": 0.1942,
+      "min_s": 0.1896,
+      "max_s": 0.2006
+    },
+    "errors": {
+      "recordings": [
+        {
+          "file": "Recordings/record_x230_y230.wav",
+          "true_x": 230,
+          "true_y": 230,
+          "est_x": 220.0,
+          "est_y": 255.0,
+          "error_cm": 26.92582403567252,
+          "tdoa": [
+            0.0,
+            -4.0,
+            -4.0,
+            -54.0,
+            -178.0
+          ],
+          "window_start": 456130,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x50_y50.wav",
+          "true_x": 50,
+          "true_y": 50,
+          "est_x": 40.0,
+          "est_y": 35.0,
+          "error_cm": 18.027756377319946,
+          "tdoa": [
+            0.0,
+            515.0,
+            750.0,
+            519.0,
+            216.0
+          ],
+          "window_start": 462208,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x320_y215.wav",
+          "true_x": 320,
+          "true_y": 215,
+          "est_x": 320.0,
+          "est_y": 225.0,
+          "error_cm": 10.0,
+          "tdoa": [
+            0.0,
+            -188.0,
+            -153.0,
+            20.0,
+            -137.0
+          ],
+          "window_start": 475766,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x155_y382.wav",
+          "true_x": 155,
+          "true_y": 382,
+          "est_x": 165.0,
+          "est_y": 395.0,
+          "error_cm": 16.401219466856727,
+          "tdoa": [
+            0.0,
+            105.0,
+            -189.0,
+            -338.0,
+            -318.0
+          ],
+          "window_start": 466887,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x355_y322.wav",
+          "true_x": 355,
+          "true_y": 322,
+          "est_x": 380.0,
+          "est_y": 330.0,
+          "error_cm": 26.248809496813376,
+          "tdoa": [
+            0.0,
+            -251.0,
+            -484.0,
+            -142.0,
+            -206.0
+          ],
+          "window_start": 477144,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x400_y230.wav",
+          "true_x": 400,
+          "true_y": 230,
+          "est_x": 400.0,
+          "est_y": 235.0,
+          "error_cm": 5.0,
+          "tdoa": [
+            0.0,
+            -310.0,
+            -325.0,
+            -5.0,
+            -84.0
+          ],
+          "window_start": 474828,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x100_y412.wav",
+          "true_x": 100,
+          "true_y": 412,
+          "est_x": 90.0,
+          "est_y": 435.0,
+          "error_cm": 25.079872407968907,
+          "tdoa": [
+            0.0,
+            169.0,
+            -93.0,
+            -494.0,
+            -298.0
+          ],
+          "window_start": 466785,
+          "window_stop": 480000
+        }
+      ],
+      "mean_cm": 18.240497397804496,
+      "median_cm": 18.027756377319946,
+      "max_cm": 26.92582403567252,
+      "below_25cm": 4,
+      "below_50cm": 7,
+      "total_time_s": 1.741,
+      "time_per_recording_s": 0.249
+    }
+  },
+  "LocalizationCh2": {
+    "speed": {
+      "runs_s": [
+        0.4951,
+        0.4965,
+        0.4926,
+        0.4867,
+        0.4878
+      ],
+      "mean_s": 0.4918,
+      "min_s": 0.4867,
+      "max_s": 0.4965
+    },
+    "errors": {
+      "recordings": [
+        {
+          "file": "Recordings/record_x230_y230.wav",
+          "true_x": 230,
+          "true_y": 230,
+          "est_x": 230.0,
+          "est_y": 230.0,
+          "error_cm": 0.0,
+          "tdoa": [
+            0.0,
+            -4.0,
+            -4.0,
+            -3.0,
+            -128.0
+          ],
+          "window_start": 456130,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x50_y50.wav",
+          "true_x": 50,
+          "true_y": 50,
+          "est_x": 55.0,
+          "est_y": 50.0,
+          "error_cm": 5.0,
+          "tdoa": [
+            0.0,
+            466.0,
+            706.0,
+            470.0,
+            166.0
+          ],
+          "window_start": 462208,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x320_y215.wav",
+          "true_x": 320,
+          "true_y": 215,
+          "est_x": 325.0,
+          "est_y": 215.0,
+          "error_cm": 5.0,
+          "tdoa": [
+            0.0,
+            -188.0,
+            -153.0,
+            21.0,
+            -88.0
+          ],
+          "window_start": 475766,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x155_y382.wav",
+          "true_x": 155,
+          "true_y": 382,
+          "est_x": 155.0,
+          "est_y": 385.0,
+          "error_cm": 3.0,
+          "tdoa": [
+            0.0,
+            96.0,
+            -140.0,
+            -339.0,
+            -269.0
+          ],
+          "window_start": 466887,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x355_y322.wav",
+          "true_x": 355,
+          "true_y": 322,
+          "est_x": 355.0,
+          "est_y": 320.0,
+          "error_cm": 2.0,
+          "tdoa": [
+            0.0,
+            -192.0,
+            -425.0,
+            -133.0,
+            -147.0
+          ],
+          "window_start": 477144,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x400_y230.wav",
+          "true_x": 400,
+          "true_y": 230,
+          "est_x": 400.0,
+          "est_y": 230.0,
+          "error_cm": 0.0,
+          "tdoa": [
+            0.0,
+            -312.0,
+            -317.0,
+            -5.0,
+            -76.0
+          ],
+          "window_start": 474828,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x100_y412.wav",
+          "true_x": 100,
+          "true_y": 412,
+          "est_x": 95.0,
+          "est_y": 410.0,
+          "error_cm": 5.385164807134504,
+          "tdoa": [
+            0.0,
+            182.0,
+            -80.0,
+            -437.0,
+            -291.0
+          ],
+          "window_start": 466785,
+          "window_stop": 480000
+        }
+      ],
+      "mean_cm": 2.9121664010192148,
+      "median_cm": 3.0,
+      "max_cm": 5.385164807134504,
+      "below_25cm": 7,
+      "below_50cm": 7,
+      "total_time_s": 3.668,
+      "time_per_recording_s": 0.524
+    }
+  },
+  "LocalizationParabolic": {
+    "speed": {
+      "runs_s": [
+        0.189,
+        0.1964,
+        0.1959,
+        0.191,
+        0.1985
+      ],
+      "mean_s": 0.1941,
+      "min_s": 0.189,
+      "max_s": 0.1985
+    },
+    "errors": {
+      "recordings": [
+        {
+          "file": "Recordings/record_x230_y230.wav",
+          "true_x": 230,
+          "true_y": 230,
+          "est_x": 220.0,
+          "est_y": 250.0,
+          "error_cm": 22.360679774997898,
+          "tdoa": [
+            0.0,
+            -3.73,
+            -4.08,
+            -53.74,
+            -177.78
+          ],
+          "window_start": 456130,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x50_y50.wav",
+          "true_x": 50,
+          "true_y": 50,
+          "est_x": 40.0,
+          "est_y": 35.0,
+          "error_cm": 18.027756377319946,
+          "tdoa": [
+            0.0,
+            515.46,
+            750.47,
+            519.45,
+            215.84
+          ],
+          "window_start": 462208,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x320_y215.wav",
+          "true_x": 320,
+          "true_y": 215,
+          "est_x": 320.0,
+          "est_y": 225.0,
+          "error_cm": 10.0,
+          "tdoa": [
+            0.0,
+            -187.88,
+            -152.98,
+            20.49,
+            -136.95
+          ],
+          "window_start": 475766,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x155_y382.wav",
+          "true_x": 155,
+          "true_y": 382,
+          "est_x": 165.0,
+          "est_y": 395.0,
+          "error_cm": 16.401219466856727,
+          "tdoa": [
+            0.0,
+            105.23,
+            -189.21,
+            -338.21,
+            -318.45
+          ],
+          "window_start": 466887,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x355_y322.wav",
+          "true_x": 355,
+          "true_y": 322,
+          "est_x": 380.0,
+          "est_y": 330.0,
+          "error_cm": 26.248809496813376,
+          "tdoa": [
+            0.0,
+            -250.83,
+            -483.32,
+            -142.06,
+            -205.99
+          ],
+          "window_start": 477144,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x400_y230.wav",
+          "true_x": 400,
+          "true_y": 230,
+          "est_x": 400.0,
+          "est_y": 235.0,
+          "error_cm": 5.0,
+          "tdoa": [
+            0.0,
+            -310.4,
+            -324.98,
+            -5.16,
+            -84.11
+          ],
+          "window_start": 474828,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x100_y412.wav",
+          "true_x": 100,
+          "true_y": 412,
+          "est_x": 90.0,
+          "est_y": 435.0,
+          "error_cm": 25.079872407968907,
+          "tdoa": [
+            0.0,
+            168.25,
+            -93.59,
+            -494.71,
+            -298.25
+          ],
+          "window_start": 466785,
+          "window_stop": 480000
+        }
+      ],
+      "mean_cm": 17.588333931993837,
+      "median_cm": 18.027756377319946,
+      "max_cm": 26.248809496813376,
+      "below_25cm": 5,
+      "below_50cm": 7,
+      "total_time_s": 1.745,
+      "time_per_recording_s": 0.249
+    }
+  },
+  "LocalizationCh2Parabolic": {
+    "speed": {
+      "runs_s": [
+        0.4866,
+        0.4957,
+        0.494,
+        0.5017,
+        0.4949
+      ],
+      "mean_s": 0.4946,
+      "min_s": 0.4866,
+      "max_s": 0.5017
+    },
+    "errors": {
+      "recordings": [
+        {
+          "file": "Recordings/record_x230_y230.wav",
+          "true_x": 230,
+          "true_y": 230,
+          "est_x": 230.0,
+          "est_y": 230.0,
+          "error_cm": 0.0,
+          "tdoa": [
+            0.0,
+            -3.63,
+            -3.8,
+            -3.29,
+            -127.61
+          ],
+          "window_start": 456130,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x50_y50.wav",
+          "true_x": 50,
+          "true_y": 50,
+          "est_x": 55.0,
+          "est_y": 50.0,
+          "error_cm": 5.0,
+          "tdoa": [
+            0.0,
+            465.54,
+            705.81,
+            469.34,
+            165.66
+          ],
+          "window_start": 462208,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x320_y215.wav",
+          "true_x": 320,
+          "true_y": 215,
+          "est_x": 325.0,
+          "est_y": 215.0,
+          "error_cm": 5.0,
+          "tdoa": [
+            0.0,
+            -188.15,
+            -153.33,
+            21.07,
+            -87.5
+          ],
+          "window_start": 475766,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x155_y382.wav",
+          "true_x": 155,
+          "true_y": 382,
+          "est_x": 155.0,
+          "est_y": 385.0,
+          "error_cm": 3.0,
+          "tdoa": [
+            0.0,
+            96.56,
+            -139.44,
+            -338.67,
+            -268.9
+          ],
+          "window_start": 466887,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x355_y322.wav",
+          "true_x": 355,
+          "true_y": 322,
+          "est_x": 355.0,
+          "est_y": 320.0,
+          "error_cm": 2.0,
+          "tdoa": [
+            0.0,
+            -192.15,
+            -425.11,
+            -133.13,
+            -147.23
+          ],
+          "window_start": 477144,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x400_y230.wav",
+          "true_x": 400,
+          "true_y": 230,
+          "est_x": 400.0,
+          "est_y": 230.0,
+          "error_cm": 0.0,
+          "tdoa": [
+            0.0,
+            -311.95,
+            -316.97,
+            -5.06,
+            -76.04
+          ],
+          "window_start": 474828,
+          "window_stop": 480000
+        },
+        {
+          "file": "Recordings/record_x100_y412.wav",
+          "true_x": 100,
+          "true_y": 412,
+          "est_x": 95.0,
+          "est_y": 410.0,
+          "error_cm": 5.385164807134504,
+          "tdoa": [
+            0.0,
+            181.94,
+            -80.21,
+            -437.31,
+            -290.45
+          ],
+          "window_start": 466785,
+          "window_stop": 480000
+        }
+      ],
+      "mean_cm": 2.9121664010192148,
+      "median_cm": 3.0,
+      "max_cm": 5.385164807134504,
+      "below_25cm": 7,
+      "below_50cm": 7,
+      "total_time_s": 3.641,
+      "time_per_recording_s": 0.52
+    }
+  }
+}

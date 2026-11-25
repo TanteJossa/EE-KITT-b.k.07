@@ -13,9 +13,8 @@ def test_bench(recordings_with_true_positions, loc_class, refsignal, Fs):
             f"| {'true':17} | {'est':17} | {'error':>6}"
         )
     start_time = time.time()
-    est_x = []
-    est_y = []
     err = []
+    rows = []
 
     for i in range(len(recordings_with_true_positions)):
         f, (true_x, true_y) = recordings_with_true_positions[i]
@@ -31,8 +30,6 @@ def test_bench(recordings_with_true_positions, loc_class, refsignal, Fs):
         tdoa = loc.calculate_tdoas(seg, loc.ref_pulse)
 
         e = np.sqrt((x - true_x[i])**2 + (y - true_y[i])**2)
-        est_x.append(x)
-        est_y.append(y)
         err.append(e)
         tdoa_str = np.array2string(np.round(tdoa, 1), max_line_width=10_000)
 
@@ -40,6 +37,19 @@ def test_bench(recordings_with_true_positions, loc_class, refsignal, Fs):
             f"{i + 1:>3} | {start:>8} {stop:>8} | {tdoa_str:>45} "
             f"| {true_x[i]:>8} {true_y[i]:>8} | {x:>8} {y:>8} | {round(e, 1):>6}"
         )
+
+        # save everything we want to put in the json file
+        rows.append({
+            "file": f,
+            "true_x": true_x[i],
+            "true_y": true_y[i],
+            "est_x": float(x),
+            "est_y": float(y),
+            "error_cm": float(e),
+            "tdoa": [round(float(v), 2) for v in tdoa],
+            "window_start": int(start),
+            "window_stop": int(stop)
+        })
     end_time = time.time()
     print(f"Total time: {end_time - start_time:.2f} seconds")
     
@@ -51,8 +61,18 @@ def test_bench(recordings_with_true_positions, loc_class, refsignal, Fs):
     print("below 50 cm  :", np.sum(err < 50), "of", len(err))
     print("time per recording:", round((end_time - start_time) / len(true_x), 2), "s")
 
+    results = {
+        "recordings": rows,
+        "mean_cm": float(np.mean(err)),
+        "median_cm": float(np.median(err)),
+        "max_cm": float(np.max(err)),
+        "below_25cm": int(np.sum(err < 25)),
+        "below_50cm": int(np.sum(err < 50)),
+        "total_time_s": round(end_time - start_time, 3),
+        "time_per_recording_s": round((end_time - start_time) / len(true_x), 3)
+    }
 
-    return est_x, est_y, err
+    return results
 
 
 def speed_test(recordings_with_true_positions, loc_class, refsignal, Fs, runs=5):
