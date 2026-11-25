@@ -236,3 +236,48 @@ class LocalizationCh2ParabolicFast(LocalizationCh2Parabolic):
 
         return delays
 
+
+# speed option 2: precalculate the true tdoa of every grid point
+#
+# the grid and the mic positions never change, so every point always has
+# the same true tdoa. in __init__ we store all points and their true tdoas.
+# locate() then only compares the measured tdoa with the stored ones and
+# returns the point with the smallest error.
+#
+# the old code did the true_tdoas calculation inside the locate() loops,
+# so it did the same work again every time.
+class LocalizationCh2ParabolicFastGrid(LocalizationCh2ParabolicFast):
+
+    def __init__(self, refSignal, Fs, bitfreq, repcount, reprate):
+        super().__init__(refSignal, Fs, bitfreq, repcount, reprate)
+
+        # the grid points and their true tdoas never change, so make them once
+        self.grid_points = []
+        self.grid_tdoas = []
+
+        x_coarse = np.arange(0, 461, self.step)
+        y_coarse = np.arange(0, 461, self.step)
+
+        for x in x_coarse:
+            for y in y_coarse:
+                self.grid_points.append((x, y))
+                self.grid_tdoas.append(self.make_true_tdoas(np.array([x, y, 35]), M_loc))
+
+    def locate(self, recording):
+        cut_recording, start, stop = ChannelMath.cut_signals(recording, self.N_seg)
+        tdoas = self.calculate_tdoas(cut_recording, self.ref_pulse)
+
+        # compare the measured tdoas with every stored true tdoa
+        smallest_error = np.inf
+        best_index = 0
+
+        for i in range(len(self.grid_points)):
+            error = np.linalg.norm(tdoas - self.grid_tdoas[i])
+
+            if error < smallest_error:
+                smallest_error = error
+                best_index = i
+
+        x, y = self.grid_points[best_index]
+        return (float(x), float(y))
+
