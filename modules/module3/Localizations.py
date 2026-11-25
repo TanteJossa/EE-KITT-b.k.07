@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.fft import next_fast_len, rfft, irfft
 from ChannelMath import ChannelMath
 
 # Microphone positions (x, y, z) in cm, from Recordings/set_up.txt
@@ -200,6 +201,38 @@ class LocalizationCh2Parabolic(Localization):
             h = ChannelMath.ch2(x, microphone)
             peak_index = np.argmax(np.abs(h))
             delays[i] = ChannelMath.peak_parabolic(h, peak_index) / self.Fs
+
+        return delays
+
+
+# speed option 1: do the ch2 correlation in the frequency domain for all
+# microphones at once, and precompute the reference spectrum
+class LocalizationCh2ParabolicFast(LocalizationCh2Parabolic):
+
+    def __init__(self, refSignal, Fs, bitfreq, repcount, reprate):
+        super().__init__(refSignal, Fs, bitfreq, repcount, reprate)
+
+        # the reference never changes, so we only do this fft once
+        self.N_fft = next_fast_len(2 * len(self.ref_pulse))
+        self.X_rev = rfft(self.ref_pulse[::-1], self.N_fft)
+        self.alpha = np.sum(self.ref_pulse ** 2)
+
+    def find_toa(self, Y, x):
+        # x is not used here, we already have the reference spectrum
+        Y = np.asarray(Y)
+        if Y.ndim == 1:
+            Y = Y[:, np.newaxis]
+
+        # Online sources say that the irfft of the product of the fft's is faster than the correlate function, so we do that here
+        # we only need the right part
+        Yf = rfft(Y, self.N_fft, axis=0)
+        h = irfft(Yf * self.X_rev[:, np.newaxis], self.N_fft, axis=0)
+        h = h / self.alpha
+
+        delays = np.zeros(Y.shape[1])
+        for i in range(Y.shape[1]):
+            peak_index = np.argmax(np.abs(h[:, i]))
+            delays[i] = ChannelMath.peak_parabolic(h[:, i], peak_index) / self.Fs
 
         return delays
 

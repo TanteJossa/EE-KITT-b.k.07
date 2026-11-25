@@ -13,7 +13,8 @@ if __name__ == "__main__":
         Localizations.Localization,
         Localizations.LocalizationCh2,
         Localizations.LocalizationParabolic,
-        Localizations.LocalizationCh2Parabolic
+        Localizations.LocalizationCh2Parabolic,
+        Localizations.LocalizationCh2ParabolicFast
     ]
 
     # Coordinates of the recordings
