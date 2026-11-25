@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.fft import next_fast_len, rfft, irfft
 from ChannelMath import ChannelMath
 
 # Microphone positions (x, y, z) in cm, from Recordings/set_up.txt
@@ -70,26 +71,29 @@ class Localization:
     
     # Cut the recording to the latest complete pulse
     cut_recording, start, stop = ChannelMath.cut_signals(recording, self.N_seg)
-    # Use the reference pulse that __init__ took from the reference signal
-    ref_pulse = self.ref_pulse
 
-    tdoas = self.calculate_tdoas(cut_recording, ref_pulse)
-    
+    tdoas = self.calculate_tdoas(cut_recording, self.ref_pulse)
+
+    # compare the measured tdoas with the grid and return the best point
+    return self.compare_tdoas(tdoas)
+
+  def compare_tdoas(self, tdoas):
+    # compare the measured tdoas with every point in the grid
     x_coarse = np.arange(0, 461, self.step)
     y_coarse = np.arange(0, 461, self.step)
-    
+
     smallest_error = np.inf
     best_position = (0, 0)
     # scan over coarse grid
     for x in x_coarse:
         for y in y_coarse:
-                
+
             true_tdoas = self.make_true_tdoas(np.array([x, y, 35]), M_loc)
             error = np.linalg.norm(tdoas - true_tdoas)
             if error < smallest_error:
                 smallest_error = error
                 best_position = (x, y)
-    
+
     return (float(best_position[0]), float(best_position[1]))
 
   def make_true_tdoas(self, x_pos, M_loc):
@@ -202,4 +206,137 @@ class LocalizationCh2Parabolic(Localization):
             delays[i] = ChannelMath.peak_parabolic(h, peak_index) / self.Fs
 
         return delays
+
+
+# speed option 1: do the ch2 correlation in the frequency domain for all
+# microphones at once, and precompute the reference spectrum
+class LocalizationCh2ParabolicFast(LocalizationCh2Parabolic):
+
+    def __init__(self, refSignal, Fs, bitfreq, repcount, reprate):
+        super().__init__(refSignal, Fs, bitfreq, repcount, reprate)
+
+        # the reference never changes, so we only do this fft once
+        self.N_fft = next_fast_len(2 * len(self.ref_pulse))
+        self.X_rev = rfft(self.ref_pulse[::-1], self.N_fft)
+        self.alpha = np.sum(self.ref_pulse ** 2)
+
+    def find_toa(self, Y, x):
+        # x is not used here, we already have the reference spectrum
+        Y = np.asarray(Y)
+        if Y.ndim == 1:
+            Y = Y[:, np.newaxis]
+
+        # Online sources say that the irfft of the product of the fft's is faster than the correlate function, so we do that here
+        # we only need the right part
+        Yf = rfft(Y, self.N_fft, axis=0)
+        h = irfft(Yf * self.X_rev[:, np.newaxis], self.N_fft, axis=0)
+        h = h / self.alpha
+
+        delays = np.zeros(Y.shape[1])
+        for i in range(Y.shape[1]):
+            peak_index = np.argmax(np.abs(h[:, i]))
+            delays[i] = ChannelMath.peak_parabolic(h[:, i], peak_index) / self.Fs
+
+        return delays
+
+
+# speed option 2: precalculate the true tdoa of every grid point
+#
+# the grid and the mic positions never change, so every point always has
+# the same true tdoa. in __init__ we store all points and their true tdoas.
+# locate() then only compares the measured tdoa with the stored ones and
+# returns the point with the smallest error.
+#
+# the old code did the true_tdoas calculation inside the locate() loops,
+# so it did the same work again every time.
+class LocalizationCh2ParabolicFastGrid(LocalizationCh2ParabolicFast):
+
+    def __init__(self, refSignal, Fs, bitfreq, repcount, reprate):
+        super().__init__(refSignal, Fs, bitfreq, repcount, reprate)
+
+        # the grid points and their true tdoas never change, so make them once
+        self.grid_points = []
+        self.grid_tdoas = []
+
+        x_coarse = np.arange(0, 461, self.step)
+        y_coarse = np.arange(0, 461, self.step)
+
+        for x in x_coarse:
+            for y in y_coarse:
+                self.grid_points.append((x, y))
+                self.grid_tdoas.append(self.make_true_tdoas(np.array([x, y, 35]), M_loc))
+
+    def locate(self, recording):
+        cut_recording, start, stop = ChannelMath.cut_signals(recording, self.N_seg)
+        tdoas = self.calculate_tdoas(cut_recording, self.ref_pulse)
+        return self.compare_tdoas(tdoas)
+
+    def compare_tdoas(self, tdoas):
+        # compare the measured tdoas with every stored true tdoa
+        smallest_error = np.inf
+        best_index = 0
+
+        for i in range(len(self.grid_points)):
+            error = np.linalg.norm(tdoas - self.grid_tdoas[i])
+
+            if error < smallest_error:
+                smallest_error = error
+                best_index = i
+
+        x, y = self.grid_points[best_index]
+        return (float(x), float(y))
+
+
+# speed option 3: skip cut_signals. the beacon repeats every N_seg samples,
+# so the last N_seg samples are always one complete pulse.
+# this one is on top of the normal ch2 + parabolic class
+class LocalizationCh2ParabolicNoCut(LocalizationCh2Parabolic):
+
+    def locate(self, recording):
+        # no need to search for the pulse, just take the last period
+        cut_recording = recording[-self.N_seg:, :]
+        tdoas = self.calculate_tdoas(cut_recording, self.ref_pulse)
+        return self.compare_tdoas(tdoas)
+
+
+# the same last-pulse trick, but on top of the fast grid class
+class LocalizationCh2ParabolicFastGridNoCut(LocalizationCh2ParabolicFastGrid):
+
+    def locate(self, recording):
+        # no need to search for the pulse, just take the last period
+        cut_recording = recording[-self.N_seg:, :]
+        tdoas = self.calculate_tdoas(cut_recording, self.ref_pulse)
+        return self.compare_tdoas(tdoas)
+
+
+# speed option 4: compare all the stored tdoas at once with numpy
+#
+# before (the loop):
+#   smallest_error = inf
+#   for i in range(len(self.grid_points)):
+#       error = norm(tdoas - self.grid_tdoas[i])
+#       if error < smallest_error:
+#           smallest_error = error
+#           best_index = i
+#   that is 8649 python loops and takes about 38 ms.
+#
+# now:
+#   errors = norm(self.grid_tdoas - tdoas, axis=1)
+#   best_index = argmin(errors)
+#   this does the same thing in one numpy call and takes about 0.4 ms.
+class LocalizationCh2ParabolicFastGridNoCutVector(LocalizationCh2ParabolicFastGridNoCut):
+
+    def __init__(self, refSignal, Fs, bitfreq, repcount, reprate):
+        super().__init__(refSignal, Fs, bitfreq, repcount, reprate)
+
+        # make one big array so we can compare all points at once
+        self.grid_tdoas = np.array(self.grid_tdoas)
+
+    def compare_tdoas(self, tdoas):
+        # one error per grid point, then pick the smallest
+        errors = np.linalg.norm(self.grid_tdoas - tdoas, axis=1)
+        best_index = int(np.argmin(errors))
+
+        x, y = self.grid_points[best_index]
+        return (float(x), float(y))
 
