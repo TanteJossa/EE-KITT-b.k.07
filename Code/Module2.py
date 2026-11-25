@@ -25,7 +25,7 @@ import sounddevice
 
 
 # establishing connection
-comport = 'COM4'
+comport = 'COM6'
 port = Serial(comport, 115200, rtscts=True)
 time.sleep(0.1)  # Wait for the serial to open
 # port.write(b'S\n')
