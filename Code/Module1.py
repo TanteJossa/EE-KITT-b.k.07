@@ -5,14 +5,14 @@ class KITT:
         # Initialize the serial connection
         self.port = Serial(comport, baudrate, rtscts=True)
         #comport = 'COM4'
-        print("hello world")
+        print(f"Serial port {self.port.port} opened")
         # Initialize beacon parameters here using send_command
         # Set carrier frequency, bit frequency, repetition count, and code pattern
-        F = 1000
+        F = 10000
         F = F.to_bytes(2, byteorder="big")
-        B = 3000
+        B = 5000
         B = B.to_bytes(2, byteorder="big")
-        R = 500
+        R = 2500
         R = R.to_bytes(2, byteorder="big")
         C = 4294967295  #maximum = 4294967295
         C = C.to_bytes(4, byteorder="big")
@@ -21,6 +21,7 @@ class KITT:
         self.port.write(b'B' + B + b'\n')    # bit frequency
         self.port.write(b'R' + R + b'\n')    # repetition count
         self.port.write(b'C' + C + b'\n')   # code
+        self.port.flush()
         pass  # Replace with actual initialization code
 
     def send_command(self, command):
@@ -53,12 +54,14 @@ class KITT:
         # Send commands to start the beacon
         # Use the command 'A1\n'
         self.port.write(b'A1\n')  # Turn beacon on
+        self.port.flush()
         pass
 
     def stop_beacon(self):
         # Send commands to stop the beacon
         # Use the command 'A0\n'
         self.port.write(b'A0\n')  # Turn beacon off
+        self.port.flush()
         pass
 
     def close(self):
