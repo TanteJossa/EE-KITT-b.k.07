@@ -1,0 +1,12 @@
+jupyter-book
+matplotlib
+numpy
+pyserial
+scipy
+statsmodels
+ipywidgets
+ipycanvas
+shapely
+sounddevice
+tk
+pynput

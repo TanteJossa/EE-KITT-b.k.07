@@ -1,0 +1,47 @@
+IP-3 reference measurements
+
+Car parameters:
+	Carrier Freq. 10 kHz
+	Bit Freq. 5kHz
+	Repetition Count 2500
+	Car: 1
+
+Recording parameters:
+	Sample Freq. 48 kHz
+	Mic count: 5
+	Recording length = 10 sec
+	Locations Mics: (x, y, z) [cm]
+		1: 0,0,50
+		2: 460,0,50
+		3: 460,460,50
+		4: 0,460,50
+		5: 0,230,80
+		
+Measurements:
+Location speaker: (x, y, z) [cm]
+
+	Measurement 1:
+	230, 230, 25
+	
+	Measurement 2:
+	50, 50, 25
+	
+	Measurement 3:
+	320, 215, 25
+	
+	Measurement 4:
+	155, 382, 25
+	
+	Measurement 5:
+	355, 322, 25
+	
+	Measurement 6:
+	400, 230, 25
+	
+	Measurement 7:
+	100, 412, 25
+	
+	Reference:
+	Distance to microphone: 46 cm
+	
+	

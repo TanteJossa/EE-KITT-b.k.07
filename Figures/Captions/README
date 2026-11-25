@@ -1,0 +1,5 @@
+The files here are screenshots of chapter titles, and are used in the
+conversion of latex chapters to Jupyter notebooks. They are included and
+replace the title string.
+
+For the conversion, the files are expected to be of the form chapterN.png
