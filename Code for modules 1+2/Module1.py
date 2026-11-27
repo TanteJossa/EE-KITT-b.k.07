@@ -124,7 +124,7 @@ def wasd_control(kitt):
 if __name__ == "__main__":
     # Create an instance of KITT with the correct serial port
     # Replace comport with a string containing your actual comport
-    kitt = KITT('COM6')  # Replace with the actual port
+    kitt = KITT('COM4')  # Replace with the actual port
 
     # Start the control function
     wasd_control(kitt)
