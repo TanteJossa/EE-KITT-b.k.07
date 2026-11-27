@@ -10,10 +10,10 @@ import sounddevice
 
 
 class Controller:
-    BEACON_CARRIER_FREQUENCY = 10000
-    BEACON_BIT_FREQUENCY = 5000
-    BEACON_REPETITION_COUNT = 2500
-    BEACON_CODE = 4294967295
+    BEACON_CARRIER_FREQUENCY = 1000
+    BEACON_BIT_FREQUENCY = 100
+    BEACON_REPETITION_COUNT = 100
+    BEACON_CODE = 100
 
     def __init__(self):
         available_ports = list_ports.comports()

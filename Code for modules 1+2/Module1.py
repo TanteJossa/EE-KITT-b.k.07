@@ -8,13 +8,13 @@ class KITT:
         print(f"Serial port {self.port.port} opened")
         # Initialize beacon parameters here using send_command
         # Set carrier frequency, bit frequency, repetition count, and code pattern
-        F = 10000
+        F = 1000 #was 10000
         F = F.to_bytes(2, byteorder="big")
-        B = 5000
+        B = 10 #was 5000
         B = B.to_bytes(2, byteorder="big")
-        R = 2500
+        R = 100 #was 2500
         R = R.to_bytes(2, byteorder="big")
-        C = 4294967295  #maximum = 4294967295
+        C = 1  #maximum = 4294967295
         C = C.to_bytes(4, byteorder="big")
 
         self.port.write(b'F' + F + b'\n')    # carrier frequency
