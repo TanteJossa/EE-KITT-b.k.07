@@ -4,9 +4,9 @@ import numpy as np
 from scipy.io import wavfile
 
 if __package__:
-    from .Controller import Controller
+    from .Manager import create_controller
 else:
-    from Controller import Controller
+    from Manager import create_controller
 
 
 def make_refsignal(duration=3, samplerate=48000, channels=5, output_path=None):
@@ -21,7 +21,7 @@ def make_refsignal(duration=3, samplerate=48000, channels=5, output_path=None):
     else:
         output_path = Path(output_path)
 
-    controller = Controller()
+    controller = create_controller()
     try:
         controller.configure_beacon()
         recording = controller.send_pulse_and_record(
