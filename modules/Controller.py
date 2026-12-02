@@ -1,4 +1,6 @@
 # Controller
+from queue import Empty, Full, Queue
+from threading import Event
 import time
 from pathlib import Path
 from serial.tools import list_ports
@@ -10,12 +12,18 @@ import sounddevice
 
 
 class Controller:
-    BEACON_CARRIER_FREQUENCY = 1000
-    BEACON_BIT_FREQUENCY = 100
-    BEACON_REPETITION_COUNT = 100
-    BEACON_CODE = 100
+    def __init__(
+        self,
+        beacon_carrier_frequency,
+        beacon_bit_frequency,
+        beacon_repetition_count,
+        beacon_code,
+    ):
+        self.BEACON_CARRIER_FREQUENCY = beacon_carrier_frequency
+        self.BEACON_BIT_FREQUENCY = beacon_bit_frequency
+        self.BEACON_REPETITION_COUNT = beacon_repetition_count
+        self.BEACON_CODE = beacon_code
 
-    def __init__(self):
         available_ports = list_ports.comports()
         if available_ports:
             print("Available serial ports:")
@@ -108,27 +116,83 @@ class Controller:
         return sample_rate, reference_signal
 
     def send_pulse_and_record(
-        self, duration=3, samplerate=48000, channels=5, device=None
+        self,
+        duration=3,
+        samplerate=48000,
+        channels=5,
+        device=None,
     ):
-        """Record microphone audio while the car's beacon is transmitting."""
+        """Record a finite microphone window while the beacon is transmitting."""
         if duration <= 0 or samplerate <= 0 or channels <= 0:
             raise ValueError("Duration, sample rate, and channel count must be positive.")
         if device is None:
             device = self.device
 
-        recording = sounddevice.rec(
-            int(duration * samplerate),
+        frame_count = int(duration * samplerate) + samplerate
+        with sounddevice.InputStream(
             samplerate=samplerate,
             channels=channels,
             device=device,
-        )
-        try:
-            Controller.start_beacon(self)
-            sounddevice.wait()
-        finally:
-            Controller.stop_beacon(self)
+        ) as stream:
+            stream.read(1)
+            try:
+                self.start_beacon()
+                recording, _ = stream.read(frame_count)
+            finally:
+                self.stop_beacon()
 
         return recording
+
+    def record_pulses(self, samplerate=48000, channels=5, device=None):
+        """Yield one continuously recorded beacon period at a time."""
+        if samplerate <= 0 or channels <= 0:
+            raise ValueError("Sample rate and channel count must be positive.")
+        if self.BEACON_BIT_FREQUENCY <= 0 or self.BEACON_REPETITION_COUNT <= 0:
+            raise ValueError("Beacon frequencies and repetition count must be positive.")
+        if device is None:
+            device = self.device
+
+        repetition_rate = self.BEACON_BIT_FREQUENCY / self.BEACON_REPETITION_COUNT
+        frames_per_pulse = int(round(samplerate / repetition_rate))
+        if frames_per_pulse <= 0:
+            raise ValueError("Sample rate is too low to record a beacon period.")
+        pulse_queue = Queue(maxsize=10)
+        capture_enabled = Event()
+        stream_error = Event()
+
+        def capture_callback(indata, _frames, _time_info, status):
+            if status:
+                stream_error.set()
+                raise sounddevice.CallbackAbort
+            if capture_enabled.is_set():
+                try:
+                    pulse_queue.put_nowait(indata.copy())
+                except Full:
+                    stream_error.set()
+                    raise sounddevice.CallbackAbort
+
+        with sounddevice.InputStream(
+            samplerate=samplerate,
+            channels=channels,
+            device=device,
+            blocksize=frames_per_pulse,
+            callback=capture_callback,
+        ) as stream:
+            if stream_error.is_set() or not stream.active:
+                raise RuntimeError("Audio input stream failed to start.")
+            try:
+                capture_enabled.set()
+                self.start_beacon()
+                while True:
+                    try:
+                        yield pulse_queue.get(timeout=0.1)
+                    except Empty:
+                        if stream_error.is_set() or not stream.active:
+                            raise RuntimeError(
+                                "Audio stream stopped; recording could not keep up."
+                            )
+            finally:
+                self.stop_beacon()
 
     def send_command(self, command):
         # Send the command string over the serial connection
@@ -180,7 +244,12 @@ class Controller:
 
 
 if __name__ == "__main__":
-    controller = Controller()
+    if __package__:
+        from .Manager import create_controller
+    else:
+        from Manager import create_controller
+
+    controller = create_controller()
     try:
         sample_rate, _ = controller.make_refsignal()
         recording = controller.send_pulse_and_record(samplerate=sample_rate)
