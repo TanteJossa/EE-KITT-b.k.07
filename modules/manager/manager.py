@@ -1,5 +1,10 @@
 """Run from the repo root with python -m modules.manager.manager."""
 
+import argparse
+import csv
+from pathlib import Path
+from tempfile import mkdtemp
+
 import numpy as np
 
 from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
@@ -28,8 +33,8 @@ class Manager:
     def __init__(self, controller=None):
         self.controller = controller if controller is not None else create_controller()
 
-    def run(self):
-        """Record a one-second window and localize it repeatedly until interrupted."""
+    def run(self, save_recordings=None):
+        """Localize each recorded window and optionally save it to CSV."""
         try:
             sample_rate, reference_signal = self.controller.make_refsignal()
             bit_frequency = BEACON_BIT_FREQUENCY
@@ -44,9 +49,23 @@ class Manager:
             )
 
             period = int(round(sample_rate / repetition_rate))
+            recordings_dir = None
+            if save_recordings is not None:
+                save_recordings = Path(save_recordings)
+                save_recordings.mkdir(parents=True, exist_ok=True)
+                recordings_dir = Path(mkdtemp(prefix="run_", dir=save_recordings))
+                print(f"Saving recordings to {recordings_dir}")
+
             recordings = self.controller.record_pulses(samplerate=sample_rate)
             try:
-                for recording in recordings:
+                for recording_index, recording in enumerate(recordings, start=1):
+                    if recordings_dir is not None:
+                        filename = recordings_dir / f"recording_{recording_index}.csv"
+                        with filename.open("w", newline="") as file:
+                            writer = csv.writer(file)
+                            writer.writerow(["Mic1", "Mic2", "Mic3", "Mic4", "Mic5"])
+                            writer.writerows(recording)
+
                     latest_pulse = recording[-period:]
                     envelope = np.max(np.abs(latest_pulse), axis=1)
                     if envelope.max() < 0.005:
@@ -65,4 +84,7 @@ class Manager:
 
 
 if __name__ == "__main__":
-    Manager().run()
+    parser = argparse.ArgumentParser(description="Record and localize KITT's beacon.")
+    parser.add_argument("--save-recordings", type=Path, help="Folder for the recorded CSV files")
+    args = parser.parse_args()
+    Manager().run(save_recordings=args.save_recordings)
