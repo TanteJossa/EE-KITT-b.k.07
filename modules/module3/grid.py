@@ -9,6 +9,7 @@ SOUND_SPEED_CM = 34300
 def travel_samples(points, anchors, sample_rate):
     points = np.asarray(points, dtype=float)
     anchors = np.asarray(anchors, dtype=float)
+    # print(points.shape, anchors.shape)
     if points.shape[-1] != anchors.shape[-1]:
         raise ValueError("Points and anchors must use the same coordinate dimensions.")
     # The extra axis pairs every candidate with every mic. Summing along the last axis
@@ -34,6 +35,7 @@ def refine_points(center, bounds, radius, step=0.5):
     axes = []
     for coordinate, (low, high) in zip(center, bounds):
         axis = np.arange(coordinate - radius, coordinate + radius + 1e-8, step)
+        # print(coordinate, radius, axis)
         axes.append(axis[(axis >= low) & (axis <= high)])
     return np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, len(axes))
 
@@ -45,6 +47,7 @@ def best_point(points, expected, measured):
     # Subtracting the measured delay vector compares it with every row of the grid. The
     # row with the smallest mismatch gives the position.
     index = np.argmin(np.linalg.norm(expected - measured, axis=1))
+    # print(measured, expected[index], points[index])
     return tuple(map(float, points[index]))
 
 
@@ -70,6 +73,7 @@ def search_steps(delays, anchors, sample_rate, bounds, *, negative=False, relati
 
     step = 5
     coarse = grid_points(bounds, step)
+    # print(bounds, step, coarse.shape)
     center = best_point(coarse, expected(coarse), delays)
     fine = refine_points(center, bounds, step)
     # print(center, fine.shape)

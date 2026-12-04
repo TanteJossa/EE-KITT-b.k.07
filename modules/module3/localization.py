@@ -70,6 +70,7 @@ class Localization:
         for i in range(Y.shape[1]):
             h = self.channel_estimate(x, Y[:, i])
             peak = np.argmax(np.abs(h))
+            # print(i, peak)
             if self.interpolate_peak:
                 peak = ChannelMath.peak_parabolic(h, peak)
             delays[i] = peak / self.Fs
@@ -78,7 +79,9 @@ class Localization:
     def calculate_tdoas(self, recording, x, *, negative=False):
         toa = self.find_toa(recording, x)
         tdoa = relative_delays(toa) * self.Fs
+        # print(toa, tdoa)
         tdoa = (tdoa + self.N_seg / 2) % self.N_seg - self.N_seg / 2
+        # print(tdoa, negative)
         return -tdoa if negative else tdoa
 
 
@@ -124,11 +127,13 @@ class LocalizationCh2ParabolicFast(LocalizationCh2Parabolic):
         Yf = rfft(Y, self.N_fft, axis=0)
         h = irfft(Yf * self.X_rev[:, np.newaxis], self.N_fft, axis=0)
         h = h / self.alpha
+        # print(Yf.shape, h.shape)
 
         delays = np.zeros(Y.shape[1])
         for i in range(Y.shape[1]):
             peak_index = np.argmax(np.abs(h[:, i]))
             delays[i] = ChannelMath.peak_parabolic(h[:, i], peak_index) / self.Fs
+            # print(i, peak_index, delays[i])
 
         return delays
 
