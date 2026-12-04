@@ -104,6 +104,8 @@ def main():
     parser.add_argument("--live", action="store_true", help="Connect the car beacon and microphone array")
     parser.add_argument("--mic-layout", choices=["preset", "fitted"], default="preset")
     args = parser.parse_args()
+    # utf-8-sig also handles a calibration file saved with a byte-order mark at the
+    # start.
     layouts = json.loads((HERE / "calibration.json").read_text(encoding="utf-8-sig"))
     try:
         listener = ControlCenterServer(("127.0.0.1", PORT), ControlCenterHandler)

@@ -44,6 +44,8 @@ function grid() {
     const pattern = get("lines");
     pattern.setAttribute("width", step);
     pattern.setAttribute("height", step);
+    // Shift the grid by the leftover centimetres so a line passes through the bottom
+    // edge even when the step doesn't divide the field evenly.
     pattern.setAttribute("y", size % step);
     get("line").setAttribute("d", `M0 ${step} V0 H${step}`);
 }

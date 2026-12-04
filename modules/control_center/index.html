@@ -123,6 +123,8 @@
                         <g id="mics"></g>
                         <circle id="pick" cx="-100" cy="-100" r="7" stroke="#146955" fill="none" stroke-width="2"/>
                         <polyline id="forecast-line" fill="none" stroke="#af6019" stroke-width="2" stroke-dasharray="4 3"/>
+                        <!-- The forecast markers get rebuilt on each update. Let clicks
+                           pass through them to the driving field. -->
                         <g id="motion-marks" pointer-events="none"></g>
                         <path id="car" d="M 9 0 L -6 -5 L -4 0 L -6 5 Z" fill="#186545" hidden/>
                     </svg>

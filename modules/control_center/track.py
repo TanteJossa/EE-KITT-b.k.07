@@ -46,5 +46,7 @@ def recording_track():
     for end in range(period, len(samples) + 1, period):
         window = samples[end-period:end]
         if np.max(np.abs(window)) >= 0.005:
+            # end counts samples from the start of the WAV. Dividing by the rate gives
+            # the replay time in seconds.
             track.append(end / rate, finder.locate(window))
     return track.snapshot()["points"]

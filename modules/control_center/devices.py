@@ -35,6 +35,8 @@ def bluetooth_devices():
     if handle:
         try:
             while True:
+                # Windows gives the Bluetooth address as an integer. Twelve hex digits
+                # keep the leading zeros when matching it to a COM port.
                 devices.append(dict(name=device.name, address=f"{device.address:012X}",
                                     connected=bool(device.connected)))
                 if not api.BluetoothFindNextDevice(handle, ct.byref(device)):

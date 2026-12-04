@@ -236,6 +236,8 @@ class Controls:
             start = round(ms*self.rate/1000)
         clip = signal[start:start+period]
         spectrum = np.abs(np.fft.rfft((clip-clip.mean()) * np.hanning(len(clip))))
+        # Bin zero is the DC level. Add one back after skipping it, then convert the
+        # bin number to Hz.
         dominant = float(np.argmax(spectrum[1:])+1) * self.rate / len(clip)
         # Peak indices count blocks. Convert their spacing to seconds before taking the
         # reciprocal for pulses per second.

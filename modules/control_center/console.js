@@ -7,6 +7,8 @@ let positions = [], delays = [], trackingHardware = false;
 let busy = false, sending = false, moving = false;
 let originalLayout, fittedGeometry;
 async function command(action, fields = {}) {
+    // The dropdown returns text. "0" is a valid device number; only the empty string
+    // means no mic was picked.
     const input = get("input").value;
     const response = await fetch("/api/control", {
         method:"POST", headers:{"Content-Type":"application/json"},

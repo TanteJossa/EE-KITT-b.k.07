@@ -57,6 +57,8 @@ def integrate(state, throttle, steer, dt, horizon):
     forecast = deepcopy(model)
     for _ in range(8):
         direction = advance(forecast, direction, throttle, steer, horizon/8)
+        # The model uses a NumPy array in metres. The browser expects a plain [x, y]
+        # list in centimetres.
         path.append((forecast.position*100).tolist())
     return dict(state=state, path=path, acceleration=acceleration)
 

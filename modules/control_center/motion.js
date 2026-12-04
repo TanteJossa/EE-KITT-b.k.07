@@ -148,6 +148,8 @@ async function tick() {
     try {
         if (selectedVehicle !== mode.value) clearMotion();
         const now = performance.now();
+        // performance.now() counts milliseconds, but Module 4 uses seconds. Cap the
+        // step so a delayed frame doesn't jump the car across the field.
         const dt = Math.min(.25, Math.max(.001,(now-lastTick)/1000));
         lastTick = now;
         if (!motion || document.hidden) return;
