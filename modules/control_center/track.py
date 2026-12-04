@@ -10,6 +10,7 @@ class PositionTrack:
         self.points = deque(maxlen=150)
         self.lock = Lock()
         self.message = "Waiting for a pulse"
+        # print(self.points.maxlen, self.message)
 
     def append(self, seconds, position):
         with self.lock:
@@ -35,6 +36,7 @@ def recording_track():
     rate, reference = load_reference_signal(5000, 2500)
     path = Path(__file__).resolve().parents[2] / "Recordings" / "record_x230_y230.wav"
     recording_rate, samples = wavfile.read(path)
+    # print(rate, recording_rate, samples.shape)
     if rate != recording_rate:
         raise ValueError("Recording and reference must have the same sample rate.")
     finder = LocalizationCh2ParabolicFastGridNoCutVectorRefine(
@@ -46,6 +48,7 @@ def recording_track():
     # Step through the WAV one beacon period at a time, just like live capture.
     for end in range(period, len(samples) + 1, period):
         window = samples[end-period:end]
+        # print(end, period, window.shape)
         if np.max(np.abs(window)) >= 0.005:
             # end counts samples from the start of the WAV. Dividing by the rate gives
             # the replay time in seconds.

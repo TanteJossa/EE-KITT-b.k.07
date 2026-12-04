@@ -44,6 +44,7 @@ class Controls:
         try:
             car.port.write_timeout = 2
             firmware = self.read_serial_reply(car, "V")
+            # print(port, firmware)
             car.stop()
             car.configure_beacon()
         except Exception:
@@ -132,6 +133,7 @@ class Controls:
             port.reset_input_buffer()
             car.send_command(query + "\n")
             reply = port.read_until(b"\x04", size=4096)
+            # print(query, len(reply))
         finally:
             port.timeout = previous_timeout
         if not reply.endswith(b"\x04"):
@@ -171,6 +173,7 @@ class Controls:
         if xy.shape != (2,) or not np.all((0 <= xy) & (xy <= 460)):
             raise ValueError("Enter field coordinates between 0 and 460 cm.")
         delays = travel_samples([*xy, 27], self.finder.mic_positions, self.rate)
+        # print(xy, delays)
         pulse = self.reference / np.max(np.abs(self.reference))
         period = round(self.rate / hz)
         pulse = np.pad(pulse, (0, max(0, period-len(pulse))))[:period]
@@ -216,6 +219,7 @@ class Controls:
         # Trim the last partial row so reshape has a whole number of blocks.
         frames = signal[:len(signal)//block*block].reshape(-1, block)
         levels = np.sqrt(np.mean(frames**2, axis=1))
+        # print(channel, levels.min(), levels.max())
         if levels.max() < .001:
             raise ValueError("No clear reference pulse. Check microphone input and try again.")
         peaks, _ = find_peaks(np.pad(levels, 1), height=levels.max()*.35,
@@ -244,6 +248,7 @@ class Controls:
         # reciprocal for pulses per second.
         intervals = np.diff(peaks)*block/self.rate
         measured = None if not len(intervals) else round(1/np.median(intervals), 2)
+        # print(intervals, measured)
         audio = BytesIO()
         wavfile.write(audio, self.rate, clip.astype(np.float32))
         return {"wav": base64.b64encode(audio.getvalue()).decode(), "rate": self.rate,

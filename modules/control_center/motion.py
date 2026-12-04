@@ -22,6 +22,7 @@ def model_from(state):
     model.active_motor = state["active"]
     model.target_motor = state["target"]
     model.switch_time = float(state["delay"])
+    # print(model.velocity, model.orientation, model.switch_time)
     return model
 
 
@@ -35,8 +36,10 @@ def advance(model, direction, throttle, steer, seconds):
             model.orientation += pi
             direction = throttle
         radius = direction * steer * .85 if steer else float("inf")
+        # print(direction, radius, throttle)
         model.update(throttle == direction, radius, seconds/count)
         bounded = np.clip(model.position, 0, 4.60)
+        # print(model.position, bounded)
         if not np.array_equal(bounded, model.position):
             model.velocity = 0.
             model.position = bounded
@@ -60,6 +63,7 @@ def integrate(state, throttle, steer, dt, horizon):
         # The model uses a NumPy array in metres. The browser expects a plain [x, y]
         # list in centimetres.
         path.append((forecast.position*100).tolist())
+        # print(horizon, path[-1])
     # print(xy, model.velocity, acceleration)
     return dict(state=state, path=path, acceleration=acceleration)
 

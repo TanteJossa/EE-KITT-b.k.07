@@ -30,8 +30,10 @@ def bluetooth_devices():
     api.BluetoothFindDeviceClose.argtypes = [wt.HANDLE]
     search = Search(ct.sizeof(Search), True, True, False, True, False, 0, None)
     device = Device(size=ct.sizeof(Device))
+    # print(search.size, device.size)
     handle = api.BluetoothFindFirstDevice(ct.byref(search), ct.byref(device))
     devices = []
+    # print(handle, bool(handle))
     if handle:
         try:
             while True:
@@ -65,5 +67,6 @@ def discover():
     # Windows includes the Bluetooth address in the hardware ID of the matching COM port.
     for device in bluetooth:
         device["ports"] = [p["id"] for p in ports if device["address"] in p["hardware"].upper()]
+        # print(device["name"], device["ports"])
     # print(len(ports), len(inputs), len(bluetooth))
     return dict(ports=ports, inputs=inputs, bluetooth=bluetooth, warnings=warnings)

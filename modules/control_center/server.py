@@ -34,6 +34,7 @@ class ControlCenterHandler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         # Chrome can open the same dashboard using either localhost or 127.0.0.1.
         local = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        # print(host, local)
         if (host not in local or self.headers.get("Origin") != f"http://{host}"
                 or self.headers.get_content_type() != "application/json"):
             self.send_error(403)
@@ -43,6 +44,7 @@ class ControlCenterHandler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", 0))
+            # print(self.path, length)
             if not 0 < length <= 32000:
                 raise ValueError("Invalid request size.")
             data = json.loads(self.rfile.read(length))
@@ -82,6 +84,7 @@ class ControlCenterHandler(BaseHTTPRequestHandler):
         elif self.path in FILES:
             filename, content_type = FILES[self.path]
             body = (HERE / filename).read_bytes()
+            # print(filename, content_type, len(body))
         else:
             self.send_error(404)
             return
@@ -120,6 +123,7 @@ def main():
         # All dashboard requests share this controller so two tabs cannot each claim the car.
         server.controls = Controls(server.track)
         server.replay = recording_track()
+        # print(args.mic_layout, len(server.replay))
         server.status = {
             "live": args.live,
             "mic_layout": args.mic_layout,
