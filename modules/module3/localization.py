@@ -1,6 +1,6 @@
 import numpy as np
 from scipy.fft import next_fast_len, rfft, irfft
-from ChannelMath import ChannelMath
+from .channel_math import ChannelMath
 
 # Microphone positions (x, y, z) in cm, from Recordings/set_up.txt
 M_loc = np.array([[0, 0, 50], [460, 0, 50], [460, 460, 50],
