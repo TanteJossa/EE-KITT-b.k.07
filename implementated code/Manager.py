@@ -1,6 +1,9 @@
+import csv
 import sys
 from pathlib import Path
 import time
+import os
+
 
 import numpy as np
 
@@ -51,12 +54,23 @@ class Manager:
                 bitfreq=bit_frequency,
                 repcount=repetition_count,
                 reprate=repetition_rate,
-            )
+            ) 
 
             period = int(round(sample_rate / repetition_rate))
             recordings = self.controller.record_pulses(samplerate=sample_rate)
+            recordings_dir = Path(__file__).resolve().parent / "MyRecordings"
+            recordings_dir.mkdir(parents=True, exist_ok=True)
+            recording_index = 1
+
             try:
                 for recording in recordings:
+                    filename = recordings_dir / f"recording_{recording_index}.csv"
+                    with filename.open("w", newline="") as file:
+                        writer = csv.writer(file)
+                        writer.writerow(["Mic1", "Mic2", "Mic3", "Mic4", "Mic5"])
+                        writer.writerows(recording)
+                    recording_index += 1
+
                     latest_pulse = recording[-period:]
                     envelope = np.max(np.abs(latest_pulse), axis=1)
                     if envelope.max() < 0.005:
