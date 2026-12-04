@@ -33,6 +33,8 @@ class KITT:
         R = R.to_bytes(2, byteorder="big")
         C = self.BEACON_CODE
         C = C.to_bytes(4, byteorder="big")
+        # Each beacon setting is a binary message. The first byte selects the setting,
+        # the next bytes carry the value, and a newline ends it.
         self.port.write(b'F' + F + b'\n')    # carrier frequency
         self.port.write(b'B' + B + b'\n')    # bit frequency
         self.port.write(b'R' + R + b'\n')    # repetition count

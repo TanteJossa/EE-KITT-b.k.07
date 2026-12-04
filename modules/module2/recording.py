@@ -30,6 +30,8 @@ def load_reference_signal(bit_frequency, repetition_count):
     if active.size == 0:
         raise ValueError("No active pulse was found in the reference signal.")
 
+    # active holds frame numbers. A jump bigger than one means there was a quiet frame
+    # between two stretches of sound.
     gaps = np.flatnonzero(np.diff(active) > 1)
     pulse_start = active[0] * frame_size
     pulse_end = (active[gaps[0]] + 1 if gaps.size else active[-1] + 1) * frame_size

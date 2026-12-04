@@ -23,6 +23,8 @@ class Controller(KITT):
 
         print("Enter the comport that is in use for the KITT:")
         comportnumber = input()
+        # The prompt asks for the number; pyserial expects the full device name, such
+        # as COM4.
         comport = f'COM{comportnumber}'
         super().__init__(
             comport,

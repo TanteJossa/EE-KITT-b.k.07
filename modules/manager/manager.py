@@ -58,6 +58,8 @@ class Manager:
             if save_recordings is not None:
                 save_recordings = Path(save_recordings)
                 save_recordings.mkdir(parents=True, exist_ok=True)
+                # Give each run its own folder so recording_1.csv can sit alongside
+                # earlier runs.
                 recordings_dir = Path(mkdtemp(prefix="run_", dir=save_recordings))
                 print(f"Saving recordings to {recordings_dir}")
 
