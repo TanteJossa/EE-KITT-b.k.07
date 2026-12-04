@@ -33,6 +33,7 @@ field.onkeydown = event => {
     if (directions[event.key] && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         keys.add(event.key);
+        // console.log(event.key, keys);
     }
 };
 
@@ -41,6 +42,7 @@ field.onblur = window.onblur = () => keys.clear();
 document.addEventListener("visibilitychange", () => keys.clear());
 function grid() {
     const step = Number(get("grid").value);
+    // console.log(size, step);
     const pattern = get("lines");
     pattern.setAttribute("width", step);
     pattern.setAttribute("height", step);
@@ -66,6 +68,7 @@ function microphones() {
         calibration[layout].forEach(([mx, my, mz], index) => {
             // The field starts at the bottom left, but SVG counts y down from the top.
             const group = svg("g", {transform: `translate(${mx} ${size-my})`});
+            // console.log(index, mx, my, mz);
             const mark = layout === "preset"
                 ? svg("circle", {r: 4, fill: "white", stroke: "#236897", "stroke-width": 2})
                 : svg("path", {d: "M0 -5 L5 0 0 5 -5 0 Z", fill: "#a9461c"});
@@ -96,6 +99,7 @@ async function loadCalibration() {
     // errors_cm is grouped by mic layout first, then by recording. Each table row
     // compares the same recording across both layouts.
     const {positions, errors_cm} = calibration;
+    // console.log(positions, errors_cm);
     positions.forEach((point, i) => row("errors", point.join(", "), errors_cm.map(group => group[i])));
     row("mean", "Mean", errors_cm.map(group => group.reduce((a,b) => a+b, 0) / group.length));
 }
@@ -142,6 +146,7 @@ get("play").onclick = async () => {
             const visible = points.filter(point => point[0] <= elapsed);
             plotPoints(visible);
             const done = visible.length === points.length;
+            // console.log(elapsed, visible.length, done);
             get("tracking").textContent = `Center recording · ${visible.length} estimates · ${done ? "finished" : elapsed.toFixed(1)+" s"}`;
             if (!done) requestAnimationFrame(frame);
         }

@@ -52,6 +52,7 @@ async function selectReference(reuse) {
     const input = get("ref-start");
     if (input.validity.badInput || input.valueAsNumber < 0) throw new Error("Enter a positive start time or leave it blank for automatic selection.");
     const selection = {channel, start_ms:input.value === "" ? null : input.valueAsNumber};
+    // console.log(channel, selection.start_ms, reuse);
 
     // Keep the same recording when changing just the mic or the start of the clip.
     const result = reuse
@@ -109,6 +110,7 @@ window.addEventListener("array-observations", event => {
     if (!motion || performance.now()-observationTime > 1200 || last[0] < latestArray?.[0])
         motion = freshPose(xy);
     const dt = previous && last[0]-previous[0];
+    // console.log(previous, last, dt);
     if (dt > 0) {
         const dx=xy[0]-previous[1], dy=xy[1]-previous[2];
         const distance=Math.hypot(dx,dy);
@@ -125,6 +127,7 @@ const formatXY = xy => "x "+xy[0].toFixed(1)+" · y "+xy[1].toFixed(1);
 function renderMotion(result) {
     const bounded = (n,i) => Math.max(0,Math.min(size,n+correction[i]));
     const path = result.path.map(p => p.map(bounded));
+    // console.log(correction, path);
     const now = path[0], future = path.at(-1);
     // console.log(measured, now, future);
     get("current").textContent = formatXY(now);
@@ -194,6 +197,7 @@ async function tick() {
                     // Keep the gap between the mic fix and the model so we can ease the marker towards it.
                     targetCorrection=measured.map((n,i)=>n-motion.xy[i]);
                     emitted++;
+                    // console.log(emitted, simTime, pulseRate);
                     nextPulse += 1 / pulseRate;
                     showPulseCount();
                 }

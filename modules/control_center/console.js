@@ -22,6 +22,7 @@ async function command(action, fields = {}) {
 function buttons() {
     const real = mode.value === "real";
     const ready = !real || Boolean(token && get("input").value);
+    // console.log(real, ready, busy);
     get("record").disabled = get("measure").disabled = busy || !ready;
     get("reference").disabled = busy || !ready;
     get("continuous").disabled = get("stop-beacon").disabled = busy || (real && !token);
@@ -58,6 +59,7 @@ function selectDevices(id, rows, empty) {
 
 async function scan() {
     const data = await readJson("/api/devices");
+    // console.log(data.ports, data.inputs);
     const ports = data.ports.map(port => {
         const device = data.bluetooth.find(item => item.ports.includes(port.id));
         return {id:port.id, name:port.id+" · "+(device ? device.name : port.name),
@@ -184,6 +186,7 @@ get("record").onclick = () => run("Capturing five channels…", async () => {
     // JSON carries the WAV as base64 text. atob gives one character per byte; the typed
     // array keeps those bytes intact for the download.
     const bytes = Uint8Array.from(atob(result.wav), c => c.charCodeAt(0));
+    // console.log(bytes.length, result.seconds);
     download("download", new Blob([bytes], {type:"audio/wav"}), "kitt-"+mode.value+"-"+Date.now()+".wav");
     feedback(result.seconds+" s recorded · five channels · WAV ready.");
     if (mode.value === "real") { trackingHardware = false; trackingRun++; }
@@ -246,6 +249,7 @@ function boardPoint(event) {
 
     // Undo the scale of the drawing so a click still lands at the right field coordinates after resizing.
     const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(field.getScreenCTM().inverse());
+    // console.log(point.x, point.y);
     return [point.x,size-point.y].map(n => Math.round(Math.max(0, Math.min(size,n))));
 }
 
