@@ -36,7 +36,7 @@ class Manager:
         self.mic_positions = mic_positions
         self.source_height = source_height
 
-    def run(self, save_recordings=None):
+    def run(self, save_recordings=None, *, on_position=None):
         """Localize each recorded window and optionally save it to CSV."""
         try:
             sample_rate, reference_signal = self.controller.make_refsignal()
@@ -81,6 +81,8 @@ class Manager:
                         continue
 
                     position = localization.locate(recording)
+                    if on_position is not None:
+                        on_position(recording_index * period / sample_rate, position)
                     print(
                         f"Position: x={position[0]:.1f} cm, "
                         f"y={position[1]:.1f} cm"

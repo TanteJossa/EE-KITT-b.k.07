@@ -104,3 +104,69 @@ grid();
 reset();
 requestAnimationFrame(drive);
 loadCalibration().catch(() => { get("status").textContent = "Could not load calibration results."; });
+
+const trail = get("trail");
+let trackingRun = 0;
+function plotPoints(points) {
+    trail.replaceChildren();
+    for (const [seconds, px, py] of points) {
+        const dot = svg("circle", {cx: px, cy: size-py, r: 3, opacity: .8});
+        const title = svg("title", {});
+        title.textContent = `${seconds.toFixed(1)} s · (${px}, ${py}) cm`;
+        dot.append(title);
+        trail.append(dot);
+    }
+}
+async function readJson(path) {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error("Request failed");
+    return response.json();
+}
+get("play").onclick = async () => {
+    const run = ++trackingRun;
+    plotPoints([]);
+    try {
+        const points = await readJson("/api/replay");
+        const start = performance.now();
+        function frame(now) {
+            if (run !== trackingRun) return;
+            const elapsed = (now-start)/1000;
+            const visible = points.filter(point => point[0] <= elapsed);
+            plotPoints(visible);
+            const done = visible.length === points.length;
+            get("tracking").textContent = `Center recording · ${visible.length} estimates · ${done ? "finished" : elapsed.toFixed(1)+" s"}`;
+            if (!done) requestAnimationFrame(frame);
+        }
+        frame(start);
+    } catch {
+        if (run === trackingRun) get("tracking").textContent = "Recording unavailable.";
+    }
+};
+async function liveTrack() {
+    const run = ++trackingRun;
+    plotPoints([]);
+    async function update() {
+        if (run !== trackingRun) return;
+        try {
+            const {points, message} = await readJson("/api/track");
+            if (run !== trackingRun) return;
+            plotPoints(points);
+            const last = points.at(-1);
+            get("tracking").textContent = last
+                ? `Live array · latest at ${last[0]} s · (${last[1]}, ${last[2]}) cm`
+                : message;
+        } catch {
+            if (run === trackingRun) get("tracking").textContent = "Live array unavailable.";
+        }
+        if (run === trackingRun) setTimeout(update, 200);
+    }
+    await update();
+}
+get("live").onclick = liveTrack;
+readJson("/api/status").then(status => {
+    if (status.live) {
+        get("live").disabled = false;
+        get("live").textContent = `Live array (${status.mic_layout})`;
+        liveTrack();
+    }
+}).catch(() => { get("tracking").textContent = "Controller server unavailable."; });

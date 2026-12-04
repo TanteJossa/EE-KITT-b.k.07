@@ -38,6 +38,7 @@ output { display: block; font-variant-numeric: tabular-nums; margin-top: .6rem }
 <svg id="map" viewBox="-35 -30 530 520" tabindex="0" role="group" aria-label="Driving field" aria-describedby="drive-help">
 <defs><pattern id="lines" patternUnits="userSpaceOnUse" width="10" height="10"><path id="line" fill="none" stroke="#cdd7cd" stroke-width=".75"/></pattern></defs>
 <rect width="460" height="460" fill="url(#lines)" stroke="#77847b"/>
+<g id="trail" fill="#6c3a94"></g>
 <g id="mics"></g>
 <path id="car" d="M 9 0 L -6 -5 L -4 0 L -6 5 Z" fill="#186545" hidden/>
 </svg>
@@ -46,6 +47,10 @@ output { display: block; font-variant-numeric: tabular-nums; margin-top: .6rem }
 <button id="reset">Reset car</button>
 <output id="pose" aria-live="off"></output>
 </section><section>
+<h2>Position estimates</h2>
+<p>Purple dots mark detected positions every 0.5 s in replay or 0.2 s with the live array. Missed pulses leave gaps.</p>
+<button id="play">Replay center recording</button> <button id="live" disabled>Show live array</button>
+<p id="tracking" role="status">Replay uses the preset array at (230, 230) cm.</p>
 <h2>Localization error</h2>
 <p>Distance from each known car position, in cm. Willem’s four recordings were also used to fit the microphones.</p>
 <table><thead><tr><th>Car (x, y) cm</th><th>Preset</th><th>Fitted</th></tr></thead><tbody id="errors"></tbody><tfoot id="mean"></tfoot></table>
