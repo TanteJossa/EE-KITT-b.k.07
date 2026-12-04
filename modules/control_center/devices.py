@@ -65,4 +65,5 @@ def discover():
     # Windows includes the Bluetooth address in the hardware ID of the matching COM port.
     for device in bluetooth:
         device["ports"] = [p["id"] for p in ports if device["address"] in p["hardware"].upper()]
+    # print(len(ports), len(inputs), len(bluetooth))
     return dict(ports=ports, inputs=inputs, bluetooth=bluetooth, warnings=warnings)

@@ -56,6 +56,7 @@ class ControlCenterHandler(BaseHTTPRequestHandler):
         # Content-Length counts bytes. Encode the JSON first so a non-ASCII device name
         # has the right response length.
         body = json.dumps(result).encode()
+        # print(self.path, code, len(body))
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

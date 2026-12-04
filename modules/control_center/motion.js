@@ -10,6 +10,7 @@ function beaconSettings(single=false) {
     const count = single ? 1 : get("pulse-count").valueAsNumber, hz = get("pulse-hz").valueAsNumber;
     if (!Number.isInteger(count) || count < 1 || count > 100 || !(hz >= 1 && hz <= 10))
         throw new Error("Choose 1–100 pulses at 1–10 Hz.");
+    // console.log(count, hz);
     return {count,hz};
 }
 

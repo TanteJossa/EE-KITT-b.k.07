@@ -13,6 +13,7 @@ class PositionTrack:
 
     def append(self, seconds, position):
         with self.lock:
+            # print(seconds, position)
             self.points.append([round(seconds, 3), *map(float, position)])
 
     def snapshot(self):

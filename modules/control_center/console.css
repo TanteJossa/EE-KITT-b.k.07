@@ -18,6 +18,7 @@ output { display: block; font: 14px/1.5 monospace }
 /* Touch drags on the field pick a point or steer. touch-action keeps the browser from
    scrolling during that gesture. */
 #map { display: block; width: 100%; margin: 6px 0; border: 1px solid #aaa; touch-action: none; cursor: crosshair }
+/* #map { outline: 2px dashed orange; } */
 #map text { font: 12px Arial, sans-serif; paint-order: stroke; stroke: white; stroke-width: 3px }
 .legend { font-size: 13px }
 .preset { color: #236897 }

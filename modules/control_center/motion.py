@@ -60,6 +60,7 @@ def integrate(state, throttle, steer, dt, horizon):
         # The model uses a NumPy array in metres. The browser expects a plain [x, y]
         # list in centimetres.
         path.append((forecast.position*100).tolist())
+    # print(xy, model.velocity, acceleration)
     return dict(state=state, path=path, acceleration=acceleration)
 
 

@@ -195,6 +195,7 @@ get("measure").onclick = () => run("Measuring beacon pulses…", async () => {
     else { trackingHardware = false; trackingRun++; }
     // Keep these lists in capture order. Row i of delays belongs to row i of positions
     // when Python fits the array.
+    // console.log(xy, result.delays);
     positions.push(xy);
     delays.push(result.delays);
     const li = document.createElement("li");

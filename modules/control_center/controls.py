@@ -234,6 +234,7 @@ class Controls:
 
             # The field in the UI is in milliseconds. The WAV slice needs a sample index.
             start = round(ms*self.rate/1000)
+        # print(channel, start, period)
         clip = signal[start:start+period]
         spectrum = np.abs(np.fft.rfft((clip-clip.mean()) * np.hanning(len(clip))))
         # Bin zero is the DC level. Add one back after skipping it, then convert the

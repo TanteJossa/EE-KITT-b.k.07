@@ -113,6 +113,7 @@ let trackingRun = 0;
 function plotPoints(points) {
     trail.replaceChildren();
     for (const [seconds, px, py] of points) {
+        // console.log(seconds, px, py);
         const dot = svg("circle", {cx: px, cy: size-py, r: 3, opacity: .8});
         const title = svg("title", {});
         title.textContent = `${seconds.toFixed(1)} s · (${px}, ${py}) cm`;
