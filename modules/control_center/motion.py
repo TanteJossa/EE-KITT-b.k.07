@@ -14,6 +14,8 @@ def initial_state(xy):
 
 def model_from(state):
     model = KittDynamics(5.6, .335, 5.9, 8.3, rolling_friction=1.2)
+
+    # Field coordinates come in as cm. Module 4 does the driving maths in metres.
     model.position = np.asarray(state["xy"], dtype=float) / 100
     model.orientation = float(state["heading"])
     model.velocity = float(state["speed"])
@@ -25,6 +27,8 @@ def model_from(state):
 
 def advance(model, direction, throttle, steer, seconds):
     # Module 4 uses a positive speed. Reverse changes the travel heading.
+    # Split a long update into short steps so a turn is drawn as a curve even when the
+    # browser updates slowly.
     count = max(1, ceil(seconds / .025))
     for _ in range(count):
         if throttle and throttle != direction and model.velocity < .01:

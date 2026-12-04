@@ -17,6 +17,8 @@ class PositionTrack:
 
     def snapshot(self):
         with self.lock:
+            # Copy the deque while holding the lock so the HTTP reply gets one
+            # consistent list, even if a new fix arrives.
             return {"points": list(self.points), "message": self.message}
 
 
@@ -39,6 +41,8 @@ def recording_track():
     )
     track = PositionTrack()
     period = finder.N_seg
+
+    # Step through the WAV one beacon period at a time, just like live capture.
     for end in range(period, len(samples) + 1, period):
         window = samples[end-period:end]
         if np.max(np.abs(window)) >= 0.005:

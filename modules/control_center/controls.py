@@ -127,6 +127,8 @@ class Controls:
         previous_timeout = port.timeout
         try:
             port.timeout = 2
+
+            # Discard leftover bytes so an old reply cannot pass the next connection check.
             port.reset_input_buffer()
             car.send_command(query + "\n")
             reply = port.read_until(b"\x04", size=4096)
@@ -210,6 +212,8 @@ class Controls:
             raise ValueError("Select microphone 1 through 5.")
         signal = samples[:, channel].astype(float)
         block = self.rate // 1000
+        # Reshape one mic channel into short rows to measure its loudness over time.
+        # Trim the last partial row so reshape has a whole number of blocks.
         frames = signal[:len(signal)//block*block].reshape(-1, block)
         levels = np.sqrt(np.mean(frames**2, axis=1))
         if levels.max() < .001:
@@ -227,10 +231,14 @@ class Controls:
             ms = float(data["start_ms"])
             if not 0 <= ms <= max_start:
                 raise ValueError(f"Choose a start between 0 and {max_start:.2f} ms.")
+
+            # The field in the UI is in milliseconds. The WAV slice needs a sample index.
             start = round(ms*self.rate/1000)
         clip = signal[start:start+period]
         spectrum = np.abs(np.fft.rfft((clip-clip.mean()) * np.hanning(len(clip))))
         dominant = float(np.argmax(spectrum[1:])+1) * self.rate / len(clip)
+        # Peak indices count blocks. Convert their spacing to seconds before taking the
+        # reciprocal for pulses per second.
         intervals = np.diff(peaks)*block/self.rate
         measured = None if not len(intervals) else round(1/np.median(intervals), 2)
         audio = BytesIO()

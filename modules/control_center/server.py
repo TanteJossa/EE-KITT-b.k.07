@@ -53,6 +53,8 @@ class ControlCenterHandler(BaseHTTPRequestHandler):
         except Exception as error:
             result = {"error": str(error)}
             code = 400
+        # Content-Length counts bytes. Encode the JSON first so a non-ASCII device name
+        # has the right response length.
         body = json.dumps(result).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -111,6 +113,8 @@ def main():
         server.track = PositionTrack()
         layouts["preset"] = MIC_POSITIONS.tolist()
         server.layouts = layouts
+
+        # All dashboard requests share this controller so two tabs cannot each claim the car.
         server.controls = Controls(server.track)
         server.replay = recording_track()
         server.status = {

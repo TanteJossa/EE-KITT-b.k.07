@@ -15,6 +15,8 @@ def bluetooth_devices():
                     ("connected", wt.BOOL), ("inquiry", wt.BOOL),
                     ("timeout", wt.BYTE), ("radio", wt.HANDLE)]
 
+    # Windows fills this struct directly. The field order and widths have to match the
+    # Bluetooth API, including the space for the device name.
     class Device(ct.Structure):
         _fields_ = [("size", wt.DWORD), ("address", ct.c_uint64),
                     ("device_class", wt.DWORD), ("connected", wt.BOOL),
