@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>KITT Control Center</title>
+    <script src="field.js" defer></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #edf2f7; color: #17283e; font: 1rem/1.5 system-ui, sans-serif; }
+        main { width: min(58rem, calc(100% - 2rem)); margin: clamp(2rem, 7vw, 4.5rem) auto; }
+        header { border-bottom: 2px solid #9db4ca; margin-bottom: 1.5rem; padding-bottom: 1rem; }
+        h1 { font-size: clamp(1.7rem, 5vw, 2.5rem); line-height: 1.1; margin: 0 0 .4rem; }
+        h2 { font-size: 1.15rem; margin: 0; }
+        p { margin: 0; }
+        .muted, dt, figcaption { color: #435b72; }
+        .dashboard { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+        section { background: white; border: 1px solid #c5d3e2; border-radius: .55rem; padding: 1.2rem; }
+        figure { margin: 1rem 0 0; }
+        .field {
+            position: relative; aspect-ratio: 1; border: 2px solid #587895; background-color: #f0f7ff;
+            background-image: linear-gradient(to right, #cadcec 1px, transparent 1px),
+                              linear-gradient(to top, #cadcec 1px, transparent 1px);
+            background-size: 25% 25%; background-position: left bottom;
+        }
+        .marker {
+            position: absolute; width: 1rem; height: 1rem; border: 2px solid white;
+            border-radius: 50%; background: #154e9c; box-shadow: 0 0 0 1px #154e9c;
+            transform: translate(-50%, 50%);
+        }
+        figcaption { margin-top: .65rem; font-size: .875rem; }
+        dl { margin: .6rem 0 0; }
+        dl div { padding: .8rem 0; border-bottom: 1px solid #dce5ef; }
+        dl div:last-child { padding-bottom: 0; border-bottom: 0; }
+        dd { margin: .2rem 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+        @media (max-width: 640px) { .dashboard { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+    <main>
+        <header>
+            <h1>KITT Control Center</h1>
+            <p class="muted">Sample data</p>
+        </header>
+        <div class="dashboard">
+            <section aria-labelledby="field-title">
+                <h2 id="field-title">Field</h2>
+                <figure>
+                    <div class="field" aria-hidden="true"><span id="marker" class="marker" hidden></span></div>
+                    <figcaption id="field-size">Origin at bottom left.</figcaption>
+                </figure>
+            </section>
+            <section aria-labelledby="status-title">
+                <h2 id="status-title">Status</h2>
+                <dl>
+                    <div><dt>Position</dt><dd id="position">—</dd></div>
+                    <div><dt>Car connection</dt><dd id="connection">Loading…</dd></div>
+                    <div><dt>Last update</dt><dd><time id="updated">—</time></dd></div>
+                </dl>
+            </section>
+        </div>
+    </main>
+</body>
+</html>
