@@ -89,6 +89,7 @@ def record_pulses(kitt, device, samplerate=48000, channels=5):
             raise sounddevice.CallbackAbort
         if capture_enabled.is_set():
             try:
+                # Copy this block before the audio driver reuses its buffer for the next pulse.
                 pulse_queue.put_nowait(indata.copy())
             except Full:
                 stream_error.set()

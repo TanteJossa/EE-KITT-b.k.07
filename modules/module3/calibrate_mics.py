@@ -117,6 +117,7 @@ def measure_pulses(recording, localizer, *, two_pulses=False):
 
     if not two_pulses and measurements:
         return measurements[-1]
+    # A big difference between two pulses at the same spot is a reason to try another pair.
     for first, second in zip(measurements, measurements[1:]):
         if np.max(np.abs(second - first)) <= 8:
             return (first + second) / 2

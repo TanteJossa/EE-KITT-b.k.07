@@ -30,6 +30,7 @@ def run_example():
 
     microphones, rms = estimate_microphones(FIT_POSITIONS, delays, rate)
     errors = []
+    # Use the same recordings twice so the only change in this comparison is the mic layout.
     for layout in (M_loc, microphones):
         localizer = LocalizationCh2ParabolicFastGridNoCutVectorRefine(
             *beacon, mic_positions=layout, source_height=SPEAKER_HEIGHT,

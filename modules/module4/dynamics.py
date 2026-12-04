@@ -67,6 +67,7 @@ class KittDynamics:
     @staticmethod
     def update_orientation(orientation, velocity, turn_radius, dt):
         if turn_radius != 0 and not np.isinf(turn_radius):
+            # A tighter turn changes the heading faster at the same speed.
             omega = velocity / turn_radius
             delta_theta = omega * dt
             orientation += delta_theta

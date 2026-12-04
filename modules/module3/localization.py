@@ -3,9 +3,7 @@ from scipy.fft import next_fast_len, rfft, irfft
 from .channel_math import ChannelMath
 from .grid import best_point, grid_points, refine_points, relative_delays, travel_samples
 
-# Microphone positions (x, y, z) in cm, from Recordings/set_up.txt
-M_loc = np.array([[0, 0, 50], [460, 0, 50], [460, 460, 50],
-                  [0, 460, 50], [0, 230, 80]])
+from KITT_Simulator.array_geometry import MIC_POSITIONS as M_loc
 
 
 class Localization:

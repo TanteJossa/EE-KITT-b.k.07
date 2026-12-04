@@ -82,6 +82,7 @@ class Manager:
 
                     position = localization.locate(recording)
                     if on_position is not None:
+                        # Use the recording window to timestamp the dot. Processing can finish a little later.
                         on_position(recording_index * period / sample_rate, position)
                     print(
                         f"Position: x={position[0]:.1f} cm, "

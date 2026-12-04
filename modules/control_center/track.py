@@ -6,6 +6,7 @@ from threading import Lock
 
 class PositionTrack:
     def __init__(self):
+        # Only the most recent dots are sent to the browser on each update.
         self.points = deque(maxlen=150)
         self.lock = Lock()
         self.message = "Waiting for a pulse"

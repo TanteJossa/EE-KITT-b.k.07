@@ -1,0 +1,184 @@
+const freshPose = xy => ({xy, heading:Math.PI/2, speed:0, direction:1, active:false, target:false, delay:0});
+let motion = freshPose([x,y]);
+let correction = [0,0], targetCorrection = [0,0];
+let measured = null, observationTime = null, latestArray = null;
+let revision = 0, lastTick = performance.now(), simTime = 0;
+let pulseTotal, pulseRate, emitted, nextPulse;
+let selectedVehicle = mode.value;
+
+function beaconSettings(single=false) {
+    const count = single ? 1 : get("pulse-count").valueAsNumber, hz = get("pulse-hz").valueAsNumber;
+    if (!Number.isInteger(count) || count < 1 || count > 100 || !(hz >= 1 && hz <= 10))
+        throw new Error("Choose 1–100 pulses at 1–10 Hz.");
+    return {count,hz};
+}
+function beginBurst(continuous=false) {
+    try {
+        const {count,hz} = beaconSettings(continuous);
+        pulseTotal=continuous ? Infinity : count; pulseRate=hz; emitted=0; nextPulse=simTime;
+        revision++;
+        showPulseCount();
+    } catch (error) { feedback(error.message); }
+}
+function showPulseCount() {
+    get("pulse-progress").textContent = (pulseTotal === Infinity ? "Continuous · "+emitted : emitted+" / "+pulseTotal)+" pulses · "+pulseRate+" Hz · "+(1000/pulseRate).toFixed(0)+" ms apart"+
+        (emitted === pulseTotal ? " · complete" : "");
+}
+get("emit").onclick = () => beginBurst();
+get("continuous").onclick = () => {
+    if (mode.value === "sim") return beginBurst(true);
+    run("Starting beacon…", async () => {
+        const {hz} = await command("beacon-on",beaconSettings(true));
+        get("pulse-progress").textContent = "Transmitting continuously · "+hz.toFixed(2)+" Hz";
+        feedback("Beacon running.");
+    });
+};
+get("stop-beacon").onclick = () => run("Stopping beacon…", async () => {
+    if (mode.value === "real") await command("beacon-off");
+    pulseTotal=emitted;
+    revision++;
+    get("pulse-progress").textContent = "Beacon stopped.";
+    feedback("Beacon stopped.");
+});
+let referenceId = null;
+async function selectReference(reuse) {
+    const channel = Number(get("ref-mic").value) || null;
+    const input = get("ref-start");
+    if (input.validity.badInput || input.valueAsNumber < 0) throw new Error("Enter a positive start time or leave it blank for automatic selection.");
+    const selection = {channel, start_ms:input.value === "" ? null : input.valueAsNumber};
+    const result = reuse
+        ? await command("reference-clip",{capture_id:referenceId,...selection})
+        : await command("reference",{...beaconSettings(true),xy:[x,y],...selection});
+    referenceId=result.capture_id;
+    get("ref-apply").disabled=false;
+    const bytes=Uint8Array.from(atob(result.wav), c=>c.charCodeAt(0));
+    download("ref-download",new Blob([bytes],{type:"audio/wav"}),"reference-"+mode.value+"-mic"+result.channel+"-"+Date.now()+".wav");
+    const rate=result.pulse_hz === null ? "Pulse rate unavailable" : result.pulse_hz+" pulses/s";
+    get("ref-result").textContent = "Mic "+result.channel+" · start "+result.start_ms.toFixed(2)+" ms · "+rate+
+        " · spectral peak "+result.dominant_hz+" Hz · latest possible start "+result.max_ms.toFixed(2)+" ms";
+    feedback("Reference clip ready.");
+}
+get("reference").onclick = () => run("Capturing a test reference…",()=>selectReference(false));
+get("ref-apply").onclick = () => run("Updating the reference clip…",()=>selectReference(true));
+function clearMotion() {
+    revision++;
+    const changedVehicle = selectedVehicle !== mode.value;
+    selectedVehicle = mode.value;
+    motion = selectedVehicle === "sim" ? freshPose([x,y]) : null;
+    measured = observationTime = latestArray = null;
+    correction = [0,0]; targetCorrection = [0,0];
+    lastTick = performance.now();
+    get("motion-marks").replaceChildren();
+    get("forecast-line").removeAttribute("points");
+    get("emit").hidden = get("count-label").hidden = selectedVehicle !== "sim";
+    if (changedVehicle) {
+        referenceId=null; get("ref-apply").disabled=true;
+        get("ref-result").textContent="";
+        get("ref-download").hidden=true;
+        get("pulse-progress").textContent = selectedVehicle === "real" ? "Beacon idle." : "";
+    }
+    get("measured").textContent = "Waiting for pulse";
+    get("current").textContent = get("predicted").textContent = "—";
+    get("velocity").textContent = "—";
+    if (motion) {
+        simTime=0;
+        if (pulseTotal === undefined || changedVehicle) beginBurst();
+        else nextPulse=0;
+    }
+}
+window.addEventListener("car-placed",clearMotion);
+mode.addEventListener("change",clearMotion);
+window.addEventListener("array-observations", event => {
+    if (mode.value !== "real") return;
+    const points = event.detail;
+    const last = points.at(-1);
+    if (!last || (latestArray && last[0] === latestArray[0])) return;
+    const xy = last.slice(1), previous = points.at(-2);
+    if (!motion || performance.now()-observationTime > 1200 || last[0] < latestArray?.[0])
+        motion = freshPose(xy);
+    const dt = previous && last[0]-previous[0];
+    if (dt > 0) {
+        const dx=xy[0]-previous[1], dy=xy[1]-previous[2];
+        const distance=Math.hypot(dx,dy);
+        motion.speed = .65*motion.speed + .35*Math.min(2,distance/(100*dt));
+        if (distance > 1) motion.heading = Math.atan2(dy,dx);
+    }
+    motion.xy = motion.xy.map((n,i) => n + .4*(xy[i]-n));
+    measured=xy; latestArray=last; observationTime=performance.now();
+    revision++;
+});
+const formatXY = xy => "x "+xy[0].toFixed(1)+" · y "+xy[1].toFixed(1);
+function renderMotion(result) {
+    const bounded = (n,i) => Math.max(0,Math.min(size,n+correction[i]));
+    const path = result.path.map(p => p.map(bounded));
+    const now = path[0], future = path.at(-1);
+    get("current").textContent = formatXY(now);
+    get("predicted").textContent = formatXY(future)+" (+"+get("horizon").value+" s)";
+    if (measured) get("measured").textContent = formatXY(measured)+" · "+((performance.now()-observationTime)/1000).toFixed(1)+" s ago";
+    get("velocity").textContent = "Speed "+(100*motion.speed).toFixed(1)+" cm/s · acceleration "+
+        (100*result.acceleration).toFixed(1)+" cm/s²";
+    const marks=get("motion-marks");
+    marks.replaceChildren();
+    if (measured) marks.append(svg("circle",{cx:measured[0],cy:size-measured[1],r:12,fill:"none",stroke:"#713c91","stroke-width":2}));
+    // Module 4 returns one position for each eighth of the look-ahead time.
+    for (const [px, py] of path.slice(1)) {
+        marks.append(svg("circle", {cx:px, cy:size-py, r:2.8, fill:"#c62828"}));
+    }
+    get("forecast-line").setAttribute("points",path.map(([px,py]) => px+","+(size-py)).join(" "));
+    const degrees=motion.heading*180/Math.PI + (motion.direction<0 ? 180 : 0);
+    get("car").style.display="";
+    get("car").removeAttribute("hidden");
+    get("car").setAttribute("transform",`translate(${now[0]} ${size-now[1]}) rotate(${-degrees})`);
+    get("pose").textContent = (mode.value==="sim" ? "Simulator" : "Microphone array")+" · "+formatXY(now)+" cm";
+}
+async function tick() {
+    try {
+        if (selectedVehicle !== mode.value) clearMotion();
+        const now = performance.now();
+        const dt = Math.min(.25, Math.max(.001,(now-lastTick)/1000));
+        lastTick = now;
+        if (!motion || document.hidden) return;
+        const sim = mode.value === "sim";
+        if (!sim && now-observationTime > 1200) {
+            get("current").textContent=get("predicted").textContent="Waiting for fresh measurement";
+            get("measured").textContent=formatXY(measured)+" · "+((now-observationTime)/1000).toFixed(1)+" s ago";
+            get("velocity").textContent="—";
+            get("forecast-line").removeAttribute("points");
+            get("motion-marks").replaceChildren(svg("circle",{cx:measured[0],cy:size-measured[1],r:12,fill:"none",stroke:"#713c91"}));
+            get("car").style.display="none";
+            get("pose").textContent="Array measurement is stale.";
+            return;
+        }
+        const active=new Set(Array.from(keys,k=>directions[k]));
+        const throttle=Number(active.has("forward"))-Number(active.has("reverse"));
+        const steer=Number(active.has("left"))-Number(active.has("right"));
+        let remaining=dt;
+        const version=revision;
+        while (remaining > .00001) {
+            const pending=sim && emitted<pulseTotal;
+            const step=pending ? Math.min(remaining,Math.max(.00001,nextPulse-simTime)) : remaining;
+            const sample=pending && simTime+step>=nextPulse-1e-8;
+            const result=await command("motion",{state:motion,dt:step,horizon:Number(get("horizon").value),throttle,steer,sample});
+            if (version!==revision) return;
+            motion=result.state;
+            if (sim) {
+                simTime+=step;
+                [x,y]=motion.xy;
+                if (sample) {
+                    measured=result.measurement;
+                    observationTime=performance.now();
+                    // Keep the gap between the mic fix and the model so we can ease the marker towards it.
+                    targetCorrection=measured.map((n,i)=>n-motion.xy[i]);
+                    emitted++; nextPulse+=1/pulseRate; showPulseCount();
+                }
+                correction=correction.map((n,i)=>n+(1-Math.exp(-step/.3))*(targetCorrection[i]-n));
+            }
+            renderMotion(result);
+            remaining-=step;
+        }
+    } catch (error) {
+        get("velocity").textContent="Motion estimate unavailable · "+error.message;
+    } finally { setTimeout(tick,55); }
+}
+clearMotion();
+tick();

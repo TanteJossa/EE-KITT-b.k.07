@@ -25,6 +25,7 @@ class KITT:
 
     def configure_beacon(self):
         F = self.BEACON_CARRIER_FREQUENCY
+        # The beacon expects the frequency as two bytes, even when the number would fit in one.
         F = F.to_bytes(2, byteorder="big")
         B = self.BEACON_BIT_FREQUENCY
         B = B.to_bytes(2, byteorder="big")

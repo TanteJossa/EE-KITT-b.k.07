@@ -17,6 +17,7 @@ def travel_samples(points, anchors, sample_rate):
 
 def relative_delays(arrivals, *, negative=False):
     arrivals = np.asarray(arrivals, dtype=float)
+    # Mic 1 is our time zero, so the unknown time when the car sent the pulse cancels out.
     delays = arrivals - arrivals[..., :1]
     return -delays if negative else delays
 

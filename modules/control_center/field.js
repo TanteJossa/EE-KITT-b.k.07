@@ -10,6 +10,7 @@ let calibration;
 let x, y, angle;
 
 function drawCar() {
+    window.dispatchEvent(new Event("car-placed"));
     get("car").setAttribute("transform", `translate(${x} ${size-y}) rotate(${-angle})`);
     get("car").removeAttribute("hidden");
     get("pose").textContent = `Simulated position · x ${x.toFixed(1)} cm, y ${y.toFixed(1)} cm`;
@@ -24,6 +25,7 @@ function reset() {
 }
 get("reset").onclick = () => { reset(); field.focus(); };
 field.onkeydown = event => {
+    if (get("drive-panel").hidden) return;
     if (directions[event.key] && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         keys.add(event.key);
@@ -32,22 +34,6 @@ field.onkeydown = event => {
 window.addEventListener("keyup", event => keys.delete(event.key));
 field.onblur = window.onblur = () => keys.clear();
 document.addEventListener("visibilitychange", () => keys.clear());
-let previous;
-function drive(now) {
-    const dt = Math.min((now - previous) / 1000 || 0, .05);
-    previous = now;
-    const active = new Set(Array.from(keys, key => directions[key]));
-    const direction = Number(active.has("forward")) - Number(active.has("reverse"));
-    if (direction) {
-        angle += direction * (Number(active.has("left")) - Number(active.has("right"))) * 95 * dt;
-        const radians = angle * Math.PI / 180;
-        x = Math.max(0, Math.min(size, x + direction * 75 * dt * Math.cos(radians)));
-        y = Math.max(0, Math.min(size, y + direction * 75 * dt * Math.sin(radians)));
-        drawCar();
-    }
-    requestAnimationFrame(drive);
-}
-
 function grid() {
     const step = Number(get("grid").value);
     const pattern = get("lines");
@@ -69,6 +55,7 @@ function microphones() {
     for (const layout of ["preset", "fitted"]) {
         if (!["both", layout].includes(get("layout").value.toLowerCase())) continue;
         calibration[layout].forEach(([mx, my, mz], index) => {
+            // The field starts at the bottom left, but SVG counts y down from the top.
             const group = svg("g", {transform: `translate(${mx} ${size-my})`});
             const mark = layout === "preset"
                 ? svg("circle", {r: 4, fill: "white", stroke: "#236897", "stroke-width": 2})
@@ -102,7 +89,7 @@ async function loadCalibration() {
 get("grid").onchange = grid;
 grid();
 reset();
-requestAnimationFrame(drive);
+
 loadCalibration().catch(() => { get("status").textContent = "Could not load calibration results."; });
 
 const trail = get("trail");
@@ -151,6 +138,7 @@ async function liveTrack() {
             const {points, message} = await readJson("/api/track");
             if (run !== trackingRun) return;
             plotPoints(points);
+            window.dispatchEvent(new CustomEvent("array-observations", {detail:points}));
             const last = points.at(-1);
             get("tracking").textContent = last
                 ? `Live array · latest at ${last[0]} s · (${last[1]}, ${last[2]}) cm`
