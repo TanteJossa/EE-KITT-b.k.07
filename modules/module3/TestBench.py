@@ -18,6 +18,8 @@ def test_bench(recordings_with_true_positions, loc_class, refsignal, Fs):
 
     for i in range(len(recordings_with_true_positions)):
         f, (true_x, true_y) = recordings_with_true_positions[i]
+        # SciPy returns (sample rate, samples). The locator already has Fs, so here we
+        # take just the multichannel sample array.
         rec = wavfile.read(f)[1]
 
         # Beacon of the provided recordings: bit 5 kHz, rep count 2500,

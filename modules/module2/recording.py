@@ -22,6 +22,8 @@ def load_reference_signal(bit_frequency, repetition_count):
     usable_length = len(signal) // frame_size * frame_size
     if usable_length == 0:
         raise ValueError("Reference signal is too short to contain a pulse.")
+    # Each row covers one millisecond. Taking RMS across the row leaves one loudness
+    # value per millisecond for finding the pulse.
     frames = signal[:usable_length].astype(np.float64).reshape(-1, frame_size)
     levels = np.sqrt(np.mean(frames ** 2, axis=1))
     active = np.flatnonzero(levels > levels.max() * 0.1)

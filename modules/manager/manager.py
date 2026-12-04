@@ -75,6 +75,8 @@ class Manager:
                             writer.writerows(recording)
 
                     latest_pulse = recording[-period:]
+                    # The recording has one row per sample and one column per mic.
+                    # axis=1 takes the loudest mic at each instant.
                     envelope = np.max(np.abs(latest_pulse), axis=1)
                     if envelope.max() < 0.005:
                         print("No pulse detected in the latest recording window.")

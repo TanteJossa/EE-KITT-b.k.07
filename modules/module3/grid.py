@@ -11,6 +11,8 @@ def travel_samples(points, anchors, sample_rate):
     anchors = np.asarray(anchors, dtype=float)
     if points.shape[-1] != anchors.shape[-1]:
         raise ValueError("Points and anchors must use the same coordinate dimensions.")
+    # The extra axis pairs every candidate with every mic. Summing along the last axis
+    # in the norm gives one distance per pair.
     distances = np.linalg.norm(points[..., None, :] - anchors, axis=-1)
     return distances / SOUND_SPEED_CM * sample_rate
 

@@ -83,6 +83,8 @@ def estimate_microphones(car_xy, tdoas, sample_rate, reference_mic=None):
             positions[:, 2] = SPEAKER_HEIGHT + np.sqrt(positions[:, 2])
             return positions
 
+        # SciPy takes one flat vector for the unknowns. unpack turns it back into one
+        # xyz row per mic; ravel gives the solver one list of timing errors.
         result = least_squares(
             lambda coordinates: errors(unpack(coordinates)).ravel(),
             initial.ravel(), bounds=np.tile(bounds, (1, len(M_loc))), x_scale="jac",

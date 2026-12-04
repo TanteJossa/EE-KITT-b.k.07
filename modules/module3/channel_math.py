@@ -27,6 +27,8 @@ class ChannelMath:
         H = Y / X
 
     # Set H[k]=0 where |X[k]| is smaller than a threshold
+    # A frequency barely present in the reference gives a huge, noisy ratio. Mask those
+    # bins before converting back to time.
     ii = np.absolute(X) < epsi * max(np.absolute(X))
     H[ii] = 0
 

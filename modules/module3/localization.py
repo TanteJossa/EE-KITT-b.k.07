@@ -117,6 +117,8 @@ class LocalizationCh2ParabolicFast(LocalizationCh2Parabolic):
 
         # Online sources say that the irfft of the product of the fft's is faster than the correlate function, so we do that here
         # we only need the right part
+        # Each column is one mic. Transform along the sample axis, then broadcast the
+        # same reference spectrum across all the columns.
         Yf = rfft(Y, self.N_fft, axis=0)
         h = irfft(Yf * self.X_rev[:, np.newaxis], self.N_fft, axis=0)
         h = h / self.alpha
