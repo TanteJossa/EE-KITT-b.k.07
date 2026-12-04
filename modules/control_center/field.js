@@ -24,6 +24,7 @@ function reset() {
     x = 196.5;
     y = 191.5;
     angle = 90;
+    // console.log(x, y, angle);
     drawCar();
 }
 
@@ -44,6 +45,10 @@ function grid() {
     const step = Number(get("grid").value);
     // console.log(size, step);
     const pattern = get("lines");
+    // console.log(step, size % step);
+    // Fixed 10 cm grid for comparing screenshots.
+    // pattern.setAttribute("width", 10);
+    // pattern.setAttribute("height", 10);
     pattern.setAttribute("width", step);
     pattern.setAttribute("height", step);
     // Shift the grid by the leftover centimetres so a line passes through the bottom
@@ -56,6 +61,7 @@ function svg(tag, attributes) {
     // A circle on this board is an SVG element. The namespace tells the browser how to
     // draw it.
     const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    // console.log(tag, attributes);
     for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
     return element;
 }
@@ -74,6 +80,7 @@ function microphones() {
                 : svg("path", {d: "M0 -5 L5 0 0 5 -5 0 Z", fill: "#a9461c"});
             const title = svg("title", {});
             title.textContent = `M${index+1} ${layout} (${mx}, ${my}, ${mz}) cm`;
+            // console.log(layout, title.textContent);
             const label = svg("text", {x: 6, y: layout === "preset" ? 13 : -5});
             label.textContent = `M${index+1}`;
             group.append(title, mark, label);
@@ -84,6 +91,7 @@ function microphones() {
 
 function row(parent, label, values) {
     const tr = document.createElement("tr");
+    // console.log(label, values);
     for (const value of [label, ...values.map(n => n.toFixed(1))]) {
         tr.insertCell().textContent = value;
     }
@@ -92,6 +100,7 @@ function row(parent, label, values) {
 
 async function loadCalibration() {
     const response = await fetch("/calibration.json");
+    // console.log(response.status, response.ok);
     if (!response.ok) throw new Error();
     calibration = await response.json();
     microphones();
@@ -121,6 +130,7 @@ function plotPoints(points) {
         const dot = svg("circle", {cx: px, cy: size-py, r: 3, opacity: .8});
         const title = svg("title", {});
         title.textContent = `${seconds.toFixed(1)} s · (${px}, ${py}) cm`;
+        // console.log(seconds, px, py);
         dot.append(title);
         trail.append(dot);
     }
@@ -128,6 +138,7 @@ function plotPoints(points) {
 
 async function readJson(path) {
     const response = await fetch(path);
+    // console.log(path, response.status);
     if (!response.ok) throw new Error("Request failed");
     return response.json();
 }
@@ -138,6 +149,7 @@ get("play").onclick = async () => {
     try {
         const points = await readJson("/api/replay");
         const start = performance.now();
+        // console.log(run, points.length);
         function frame(now) {
             if (run !== trackingRun) return;
             const elapsed = (now-start)/1000;
@@ -163,6 +175,7 @@ async function liveTrack() {
         if (run !== trackingRun) return;
         try {
             const {points, message} = await readJson("/api/track");
+            // console.log(run, points.length, message);
             if (run !== trackingRun) return;
             plotPoints(points);
             window.dispatchEvent(new CustomEvent("array-observations", {detail:points}));

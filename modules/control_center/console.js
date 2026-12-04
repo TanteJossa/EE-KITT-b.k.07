@@ -10,11 +10,13 @@ async function command(action, fields = {}) {
     // The dropdown returns text. "0" is a valid device number; only the empty string
     // means no mic was picked.
     const input = get("input").value;
+    // console.log(action, mode.value, input);
     const response = await fetch("/api/control", {
         method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({action, mode:mode.value, token, input:input ? Number(input) : null, ...fields})
     });
     const data = await response.json();
+    // console.log(action, response.status);
     if (!response.ok) throw new Error(data.error || "Request failed");
     return data;
 }
@@ -41,6 +43,7 @@ function buttons() {
 async function run(message, operation) {
     if (busy) return;
     busy = true;
+    // console.log(busy, moving, sending);
     keys.clear();
     buttons();
     feedback(message);
@@ -53,6 +56,8 @@ function selectDevices(id, rows, empty) {
     const previous = select.value;
     // console.log(id, previous, rows);
     select.replaceChildren(...rows.map(row => new Option(row.name, row.id)));
+    // select.replaceChildren();
+    // for (const row of rows) select.add(new Option(row.name, row.id));
     if (!rows.length) select.add(new Option(empty,""));
     if (rows.some(row => String(row.id) === previous)) select.value = previous;
 }
@@ -62,6 +67,7 @@ async function scan() {
     // console.log(data.ports, data.inputs);
     const ports = data.ports.map(port => {
         const device = data.bluetooth.find(item => item.ports.includes(port.id));
+        // console.log(port.id, device?.name);
         return {id:port.id, name:port.id+" · "+(device ? device.name : port.name),
             paired:Boolean(device)};
     });
@@ -97,6 +103,7 @@ async function disconnect() {
     token = "";
     sessionStorage.removeItem("kitt-control");
     trackingHardware = false;
+    // console.log(mode.value, trackingHardware);
     get("pulse-progress").textContent = "Beacon stopped.";
     trackingRun++;
     plotPoints([]);
@@ -119,6 +126,7 @@ get("connect").onclick = () => run("Updating connection…", async () => {
 
 function clearMeasurements() {
     positions = []; delays = []; fittedGeometry = null;
+    // console.log(positions.length, delays.length);
     get("points").replaceChildren();
     get("geometry").hidden = true;
     get("fit-name").textContent = get("fitted-option").textContent = "Willem example";
@@ -156,6 +164,7 @@ async function sendDrive() {
     const active = new Set(Array.from(keys, k => directions[k]));
     const throttle = Number(active.has("forward"))-Number(active.has("reverse"));
     const steer = Number(active.has("left"))-Number(active.has("right"));
+    // console.log(keys.size, throttle, steer);
     // console.log(active, throttle, steer);
     if (!throttle && !steer && !moving) return;
     sending = true;
@@ -178,6 +187,7 @@ function download(id, blob, name) {
     if (link.href) URL.revokeObjectURL(link.href);
     link.href = URL.createObjectURL(blob);
     link.download = name;
+    // console.log(name, blob.size, blob.type);
     link.hidden = false;
 }
 
@@ -194,6 +204,7 @@ get("record").onclick = () => run("Capturing five channels…", async () => {
 
 get("measure").onclick = () => run("Measuring beacon pulses…", async () => {
     const xy = [get("cx").valueAsNumber, get("cy").valueAsNumber];
+    // console.log(xy, positions.length);
     if (!xy.every(n => n >= 0 && n <= size)) throw new Error("Enter X and Y between 0 and 460 cm.");
     if (positions.some(p => p[0] === xy[0] && p[1] === xy[1])) throw new Error("Choose a new position.");
     const result = await command("measure", {xy});
@@ -216,6 +227,7 @@ get("fit").onclick = () => run("Fitting five microphone positions…", async () 
     // console.log(positions, result.mic_positions, result.rms_samples);
     originalLayout ??= calibration.fitted;
     fittedGeometry = result.mic_positions;
+    // console.log(positions.length, fittedGeometry);
     calibration.fitted = fittedGeometry;
     get("fit-name").textContent = get("fitted-option").textContent = "Session fit";
     get("layout").value = "Both"; microphones();
@@ -237,6 +249,7 @@ hardwareTrack.onclick = () => run("Updating live tracking…", async () => {
 const updateTrackingControl = () => {
     hardwareTrack.hidden = mode.value !== "real";
     hardwareTrack.disabled = busy || !token || !get("input").value;
+    // console.log(trackingHardware, hardwareTrack.disabled);
     hardwareTrack.textContent = trackingHardware ? "Stop tracking" : "Track connected car";
 };
 
@@ -272,6 +285,7 @@ field.addEventListener("pointerdown", event => {
     // release event to stop steering.
     field.setPointerCapture(event.pointerId);
     gesture = {id:event.pointerId, xy};
+    // console.log(gesture.id, gesture.xy);
     if (mode.value === "sim") { [x,y] = xy; drawCar(); }
 });
 
@@ -282,6 +296,7 @@ field.addEventListener("pointermove", event => {
     if (mode.value === "sim") { [x,y] = xy; drawCar(); return; }
     keys.clear();
     const dx = xy[0]-gesture.xy[0], dy = xy[1]-gesture.xy[1];
+    // console.log(dx, dy, gesture.xy);
     // console.log(xy, dx, dy);
     if (Math.abs(dy) > 12) keys.add(dy > 0 ? "w" : "s");
     if (Math.abs(dx) > 12) keys.add(dx > 0 ? "d" : "a");

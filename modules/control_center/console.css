@@ -11,6 +11,10 @@ button, select, input { font: inherit }
 input { width: 5em }
 p { margin: 7px 0 }
 .dashboard { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px }
+/* Single-column layout for comparing the board at full width.
+.dashboard { grid-template-columns: 1fr; }
+.dashboard > section { width: 100%; }
+*/
 /* .dashboard > section { outline: 1px dashed blue; } */
 #telemetry { border-block: 1px solid #aaa; padding-bottom: 6px }
 .readouts { display: flex; flex-wrap: wrap; gap: 4px 24px }

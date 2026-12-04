@@ -8,6 +8,7 @@ let selectedVehicle = mode.value;
 
 function beaconSettings(single=false) {
     const count = single ? 1 : get("pulse-count").valueAsNumber, hz = get("pulse-hz").valueAsNumber;
+    // console.log(single, count, hz);
     if (!Number.isInteger(count) || count < 1 || count > 100 || !(hz >= 1 && hz <= 10))
         throw new Error("Choose 1–100 pulses at 1–10 Hz.");
     // console.log(count, hz);
@@ -18,6 +19,7 @@ function beginBurst(continuous=false) {
     try {
         const {count,hz} = beaconSettings(continuous);
         pulseTotal=continuous ? Infinity : count; pulseRate=hz; emitted=0; nextPulse=simTime;
+        // console.log(pulseTotal, nextPulse);
         revision++;
         showPulseCount();
     } catch (error) { feedback(error.message); }
@@ -33,6 +35,7 @@ get("continuous").onclick = () => {
     if (mode.value === "sim") return beginBurst(true);
     run("Starting beacon…", async () => {
         const {hz} = await command("beacon-on",beaconSettings(true));
+        // console.log(hz, mode.value);
         get("pulse-progress").textContent = "Transmitting continuously · "+hz.toFixed(2)+" Hz";
         feedback("Beacon running.");
     });
@@ -61,6 +64,7 @@ async function selectReference(reuse) {
     referenceId=result.capture_id;
     get("ref-apply").disabled=false;
     const bytes=Uint8Array.from(atob(result.wav), c=>c.charCodeAt(0));
+    // console.log(channel, bytes.length);
     download("ref-download",new Blob([bytes],{type:"audio/wav"}),"reference-"+mode.value+"-mic"+result.channel+"-"+Date.now()+".wav");
     const rate=result.pulse_hz === null ? "Pulse rate unavailable" : result.pulse_hz+" pulses/s";
     get("ref-result").textContent = "Mic "+result.channel+" · start "+result.start_ms.toFixed(2)+" ms · "+rate+
@@ -75,6 +79,7 @@ function clearMotion() {
     const changedVehicle = selectedVehicle !== mode.value;
     selectedVehicle = mode.value;
     motion = selectedVehicle === "sim" ? freshPose([x,y]) : null;
+    // console.log(changedVehicle, selectedVehicle);
     measured = observationTime = latestArray = null;
     correction = [0,0]; targetCorrection = [0,0];
     lastTick = performance.now();
@@ -103,6 +108,7 @@ window.addEventListener("array-observations", event => {
     if (mode.value !== "real") return;
     const points = event.detail;
     const last = points.at(-1);
+    // console.log(points.length, last);
     if (!last || (latestArray && last[0] === latestArray[0])) return;
     // Each fix is [seconds, x in cm, y in cm]. Drop the timestamp for position maths,
     // but keep it to work out speed.
@@ -114,11 +120,15 @@ window.addEventListener("array-observations", event => {
     if (dt > 0) {
         const dx=xy[0]-previous[1], dy=xy[1]-previous[2];
         const distance=Math.hypot(dx,dy);
+        // console.log(dx, dy, distance);
         // console.log(dx, dy, distance, dt);
         motion.speed = .65*motion.speed + .35*Math.min(2,distance/(100*dt));
         if (distance > 1) motion.heading = Math.atan2(dy,dx);
     }
+    // Try the raw fix when comparing how much the smoothing moves it.
+    // motion.xy = xy.slice();
     motion.xy = motion.xy.map((n,i) => n + .4*(xy[i]-n));
+    // console.log(xy, motion.xy);
     measured=xy; latestArray=last; observationTime=performance.now();
     revision++;
 });
@@ -129,6 +139,7 @@ function renderMotion(result) {
     const path = result.path.map(p => p.map(bounded));
     // console.log(correction, path);
     const now = path[0], future = path.at(-1);
+    // console.log(now, future);
     // console.log(measured, now, future);
     get("current").textContent = formatXY(now);
     get("predicted").textContent = formatXY(future)+" (+"+get("horizon").value+" s)";
@@ -144,6 +155,7 @@ function renderMotion(result) {
     }
     get("forecast-line").setAttribute("points",path.map(([px,py]) => px+","+(size-py)).join(" "));
     const degrees=motion.heading*180/Math.PI + (motion.direction<0 ? 180 : 0);
+    // console.log(motion.direction, degrees);
     // console.log(motion.heading, motion.direction, degrees);
     get("car").style.display="";
     get("car").removeAttribute("hidden");
@@ -158,6 +170,7 @@ async function tick() {
         // performance.now() counts milliseconds, but Module 4 uses seconds. Cap the
         // step so a delayed frame doesn't jump the car across the field.
         const dt = Math.min(.25, Math.max(.001,(now-lastTick)/1000));
+        // console.log(now, lastTick, dt);
         lastTick = now;
         if (!motion || document.hidden) return;
         const sim = mode.value === "sim";
@@ -175,6 +188,7 @@ async function tick() {
         const throttle=Number(active.has("forward"))-Number(active.has("reverse"));
         const steer=Number(active.has("left"))-Number(active.has("right"));
         let remaining=dt;
+        // console.log(remaining, throttle, steer);
         // A reset or a new burst can happen while Python is calculating. Only draw the
         // answer if it still belongs to this run.
         const version=revision;
@@ -186,6 +200,7 @@ async function tick() {
             const sample=pending && simTime+step>=nextPulse-1e-8;
             // console.log(simTime, nextPulse, step, sample);
             const result=await command("motion",{state:motion,dt:step,horizon:Number(get("horizon").value),throttle,steer,sample});
+            // console.log(step, result.state.xy);
             if (version!==revision) return;
             motion=result.state;
             if (sim) {
@@ -202,6 +217,7 @@ async function tick() {
                     showPulseCount();
                 }
                 correction=correction.map((n,i)=>n+(1-Math.exp(-step/.3))*(targetCorrection[i]-n));
+                // console.log(correction, targetCorrection);
             }
             renderMotion(result);
             remaining-=step;
