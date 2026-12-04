@@ -48,6 +48,7 @@ class ControlCenterHandler(BaseHTTPRequestHandler):
             if not 0 < length <= 32000:
                 raise ValueError("Invalid request size.")
             data = json.loads(self.rfile.read(length))
+            # print(self.path, type(data).__name__)
             if self.server.status["live"] and data.get("action") == "connect":
                 raise ValueError("The live localization session already controls the beacon.")
             result = self.server.controls.command(data)
@@ -55,9 +56,11 @@ class ControlCenterHandler(BaseHTTPRequestHandler):
         except Exception as error:
             result = {"error": str(error)}
             code = 400
+            # print(self.path, code)
         # Content-Length counts bytes. Encode the JSON first so a non-ASCII device name
         # has the right response length.
         body = json.dumps(result).encode()
+        # print(code, len(body))
         # print(self.path, code, len(body))
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -80,6 +83,7 @@ class ControlCenterHandler(BaseHTTPRequestHandler):
             content_type = "application/json"
         elif self.path == "/api/replay":
             body = json.dumps(self.server.replay).encode()
+            # print(len(self.server.replay), len(body))
             content_type = "application/json"
         elif self.path in FILES:
             filename, content_type = FILES[self.path]
@@ -108,11 +112,16 @@ def main():
     parser.add_argument("--live", action="store_true", help="Connect the car beacon and microphone array")
     parser.add_argument("--mic-layout", choices=["preset", "fitted"], default="preset")
     args = parser.parse_args()
+    # print(args.port, args.live, args.mic_layout)
     # utf-8-sig also handles a calibration file saved with a byte-order mark at the
     # start.
     layouts = json.loads((HERE / "calibration.json").read_text(encoding="utf-8-sig"))
+    # Preview the preset layout on its own.
+    # preview = layouts['preset']
+    # print(len(preview), preview[0])
     try:
         listener = ControlCenterServer(("127.0.0.1", PORT), ControlCenterHandler)
+        # print(listener.server_address, PORT)
     except OSError as error:
         parser.exit(1, f"Cannot open port {PORT}: {error}. Check http://127.0.0.1:{PORT}/\n")
     with listener as server:

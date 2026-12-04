@@ -31,6 +31,7 @@ class Controls:
         bit = manager.BEACON_BIT_FREQUENCY
         count = manager.BEACON_REPETITION_COUNT
         self.rate, self.reference = load_reference_signal(bit, count)
+        # print(bit, count, self.rate, self.reference.shape)
         self.finder = LocalizationCh2ParabolicFastGridNoCutVectorRefine(
             self.reference, self.rate, bit, count, bit/count, source_height=27)
 
@@ -51,6 +52,7 @@ class Controls:
             car.close()
             raise
         self.car, self.owner = car, uuid4().hex
+        # print(port, self.car.port.is_open)
         return {"token": self.owner, "firmware": firmware, "carrier_hz": car.BEACON_CARRIER_FREQUENCY,
                 "bit_hz": car.BEACON_BIT_FREQUENCY}
 
@@ -100,6 +102,7 @@ class Controls:
 
         def capture():
             stream = record_pulses(self.car, device, self.rate)
+            # print(device, self.rate)
             try:
                 for index, window in enumerate(stream, 1):
                     if self.stop_tracking.is_set():
@@ -126,6 +129,7 @@ class Controls:
     def read_serial_reply(car, query):
         port = car.port
         previous_timeout = port.timeout
+        # print(query, previous_timeout)
         try:
             port.timeout = 2
 
@@ -150,6 +154,7 @@ class Controls:
         if self.timer:
             self.timer.cancel()
         self.timer = Timer(.45, self.expire, args=(self.generation,))
+        # print(throttle, steer, self.generation)
         self.timer.daemon = True
         self.timer.start()
         self.car.set_angle(150 + 25 * steer)
@@ -162,6 +167,7 @@ class Controls:
         self.beacon_hz = None
         count = manager.BEACON_REPETITION_COUNT if hz is None else round(manager.BEACON_BIT_FREQUENCY / hz)
         self.car.BEACON_REPETITION_COUNT = count
+        # print(hz, count)
         self.car.configure_beacon()
         if hz is not None:
             self.car.start_beacon()
@@ -176,7 +182,12 @@ class Controls:
         # print(xy, delays)
         pulse = self.reference / np.max(np.abs(self.reference))
         period = round(self.rate / hz)
+        # print(count, hz, period, len(pulse))
         pulse = np.pad(pulse, (0, max(0, period-len(pulse))))[:period]
+        # channels = []
+        # for t in delays:
+        #     channels.append(np.roll(pulse, round(t)))
+        # return np.tile(np.column_stack(channels), (count, 1))
         return np.tile(np.column_stack([np.roll(pulse, round(t)) for t in delays]), (count, 1))
 
     def reference_test(self, data, real):
@@ -197,6 +208,7 @@ class Controls:
         else:
             samples = self.simulate_audio(data.get("xy", [230, 230]), 4, hz)
         capture_id = uuid4().hex
+        # print(samples.shape, hz)
         if len(self.reference_captures) >= 4:
             del self.reference_captures[next(iter(self.reference_captures))]
         self.reference_captures[capture_id] = (samples, hz)
@@ -214,6 +226,7 @@ class Controls:
         else:
             raise ValueError("Select microphone 1 through 5.")
         signal = samples[:, channel].astype(float)
+        # print(selected, channel, signal.shape)
         block = self.rate // 1000
         # Reshape one mic channel into short rows to measure its loudness over time.
         # Trim the last partial row so reshape has a whole number of blocks.
@@ -225,12 +238,14 @@ class Controls:
         peaks, _ = find_peaks(np.pad(levels, 1), height=levels.max()*.35,
                               distance=max(1, int(self.rate / (block*hz)*.7)))
         peaks = peaks - 1
+        # print(peaks, block)
         period = round(self.rate / hz)
         if not len(peaks):
             raise ValueError("No reference pulse detected.")
         center = peaks[len(peaks)//2]*block
         start = min(max(0, center-period//2), len(signal)-period)
         max_start = (len(signal)-period)*1000/self.rate
+        # print(center, start, max_start)
         if data.get("start_ms") is not None:
             ms = float(data["start_ms"])
             if not 0 <= ms <= max_start:
@@ -240,10 +255,12 @@ class Controls:
             start = round(ms*self.rate/1000)
         # print(channel, start, period)
         clip = signal[start:start+period]
+        # print(start, period, clip.shape)
         spectrum = np.abs(np.fft.rfft((clip-clip.mean()) * np.hanning(len(clip))))
         # Bin zero is the DC level. Add one back after skipping it, then convert the
         # bin number to Hz.
         dominant = float(np.argmax(spectrum[1:])+1) * self.rate / len(clip)
+        # print(dominant, self.rate, len(clip))
         # Peak indices count blocks. Convert their spacing to seconds before taking the
         # reciprocal for pulses per second.
         intervals = np.diff(peaks)*block/self.rate
@@ -267,6 +284,7 @@ class Controls:
             if count / hz > 15:
                 raise ValueError("For WAV capture choose a burst of 15 seconds or less.")
             samples = self.simulate_audio(data["xy"], count, hz)
+            # print(count, hz, samples.shape)
         if data["action"] == "measure":
             return {"delays": measure_pulses(samples, self.finder, two_pulses=True).tolist()}
         audio = BytesIO()
@@ -280,14 +298,17 @@ class Controls:
             if not (0 < dt <= .25 and .25 <= horizon <= 3):
                 raise ValueError("Invalid motion interval.")
             result = integrate(data["state"], data["throttle"], data["steer"], dt, horizon)
+            # print(dt, horizon, result.get('acceleration'))
             if data.get("sample"):
                 arrivals = travel_samples([*result["state"]["xy"], 27], self.finder.mic_positions, self.rate)
                 window = np.column_stack([np.roll(self.reference, round(t)) for t in arrivals])
+                # print(arrivals, window.shape)
                 result["measurement"] = self.finder.locate(window)
             return result
         if action == "fit":
             xy, delays = data["positions"], data["delays"]
             mics, rms = estimate_microphones(xy, delays, self.rate)
+            # print(mics, rms)
             return {"mic_positions": mics.round(2).tolist(), "source_height": 27,
                     "rms_samples": rms.round(2).tolist()}
         with self.lock:

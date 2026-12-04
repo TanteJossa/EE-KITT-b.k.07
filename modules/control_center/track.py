@@ -16,6 +16,7 @@ class PositionTrack:
         with self.lock:
             # print(seconds, position)
             self.points.append([round(seconds, 3), *map(float, position)])
+            # print(len(self.points), self.points[-1])
 
     def snapshot(self):
         with self.lock:
@@ -34,6 +35,7 @@ def recording_track():
     from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
 
     rate, reference = load_reference_signal(5000, 2500)
+    # print(rate, reference.shape)
     path = Path(__file__).resolve().parents[2] / "Recordings" / "record_x230_y230.wav"
     recording_rate, samples = wavfile.read(path)
     # print(rate, recording_rate, samples.shape)
@@ -44,13 +46,18 @@ def recording_track():
     )
     track = PositionTrack()
     period = finder.N_seg
+    # print(period, period/rate)
 
     # Step through the WAV one beacon period at a time, just like live capture.
     for end in range(period, len(samples) + 1, period):
+        # Look at a single window at a time in the replay.
+        # if end != period:
+        #     continue
         window = samples[end-period:end]
         # print(end, period, window.shape)
         if np.max(np.abs(window)) >= 0.005:
             # end counts samples from the start of the WAV. Dividing by the rate gives
             # the replay time in seconds.
             track.append(end / rate, finder.locate(window))
+            # print(end/rate, len(track.points))
     return track.snapshot()["points"]
