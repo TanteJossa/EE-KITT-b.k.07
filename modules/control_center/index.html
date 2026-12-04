@@ -92,7 +92,7 @@
 
                 <section>
                     <h2>Field</h2>
-                    <!-- A pair of fixed readouts for checking the field scale.
+                    <!-- Field scale check
                     <output>x = 230 cm</output>
                     <output>y = 230 cm</output>
                     -->
@@ -123,15 +123,14 @@
                         </defs>
                         <rect width="460" height="460" fill="url(#lines)" stroke="#77847b"/>
                         <!-- <path d="M0 460 L460 0" stroke="gray"/> -->
-                        <!-- Draw old measurements first so the current car marker stays on top. -->
+                        <!-- Trail first, car on top -->
                         <g id="trail" fill="#6c3a94"></g>
                         <g id="mics"></g>
                         <!-- <circle cx="0" cy="230" r="8" fill="none" stroke="blue"/> -->
                         <circle id="pick" cx="-100" cy="-100" r="7" stroke="#146955" fill="none" stroke-width="2"/>
                         <!-- <circle cx="230" cy="230" r="4" fill="orange"/> -->
                         <polyline id="forecast-line" fill="none" stroke="#af6019" stroke-width="2" stroke-dasharray="4 3"/>
-                        <!-- The forecast markers get rebuilt on each update. Let clicks
-                           pass through them to the driving field. -->
+                        <!-- Click through forecast dots to the field -->
                         <g id="motion-marks" pointer-events="none"></g>
                         <!-- <path d="M180 230 h100" stroke="red" stroke-dasharray="5 5"/> -->
                         <path id="car" d="M 9 0 L -6 -5 L -4 0 L -6 5 Z" fill="#186545" hidden/>

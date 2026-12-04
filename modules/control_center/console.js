@@ -1,14 +1,12 @@
 const mode = get("mode");
 const feedback = text => { get("feedback").textContent = text; };
-// The server gives this tab a token when it opens the serial port. Later commands
-// include it so another tab cannot drive the same car.
+// Open port -> this tab gets the drive token.
 let token = sessionStorage.getItem("kitt-control") || "";
 let positions = [], delays = [], trackingHardware = false;
 let busy = false, sending = false, moving = false;
 let originalLayout, fittedGeometry;
 async function command(action, fields = {}) {
-    // The dropdown returns text. "0" is a valid device number; only the empty string
-    // means no mic was picked.
+    // Empty = no mic. "0" = first device.
     const input = get("input").value;
     // console.log(action, mode.value, input);
     const response = await fetch("/api/control", {
@@ -71,7 +69,7 @@ async function scan() {
         return {id:port.id, name:port.id+" · "+(device ? device.name : port.name),
             paired:Boolean(device)};
     });
-    // Windows can list the incoming COM port first. Prefer the one paired to a device.
+    // Paired COM port first. Windows sometimes lists incoming first.
     ports.sort((a,b) => Number(b.paired)-Number(a.paired));
     selectDevices("port", ports, "No COM ports found");
     selectDevices("input", [{id:"", name:"No microphone"}, ...data.inputs], "No microphone");
@@ -113,7 +111,7 @@ get("connect").onclick = () => run("Updating connection…", async () => {
     if (token) { await disconnect(); feedback("Car disconnected."); }
     else {
 
-        // The firmware reply tells us the car actually answered on this port.
+        // Firmware reply = car answered.
         const result = await command("connect", {port:get("port").value});
         get("beacon-config").hidden = false;
         get("beacon-config").textContent = "Configured carrier "+result.carrier_hz+" Hz · bit rate "+result.bit_hz+" bit/s";
@@ -193,8 +191,7 @@ function download(id, blob, name) {
 
 get("record").onclick = () => run("Capturing five channels…", async () => {
     const result = await command("record", {xy:[x,y], ...beaconSettings()});
-    // JSON carries the WAV as base64 text. atob gives one character per byte; the typed
-    // array keeps those bytes intact for the download.
+    // base64 -> raw bytes -> WAV download
     const bytes = Uint8Array.from(atob(result.wav), c => c.charCodeAt(0));
     // console.log(bytes.length, result.seconds);
     download("download", new Blob([bytes], {type:"audio/wav"}), "kitt-"+mode.value+"-"+Date.now()+".wav");
@@ -210,8 +207,7 @@ get("measure").onclick = () => run("Measuring beacon pulses…", async () => {
     const result = await command("measure", {xy});
     if (mode.value === "sim") { [x,y] = xy; drawCar(); }
     else { trackingHardware = false; trackingRun++; }
-    // Keep these lists in capture order. Row i of delays belongs to row i of positions
-    // when Python fits the array.
+    // Same index = same capture in positions and delays.
     // console.log(xy, result.delays);
     positions.push(xy);
     delays.push(result.delays);
@@ -260,7 +256,7 @@ buttons();
 let gesture;
 function boardPoint(event) {
 
-    // Undo the scale of the drawing so a click still lands at the right field coordinates after resizing.
+    // Screen pixels -> field cm, even after resize.
     const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(field.getScreenCTM().inverse());
     // console.log(point.x, point.y);
     return [point.x,size-point.y].map(n => Math.round(Math.max(0, Math.min(size,n))));
@@ -281,8 +277,7 @@ field.addEventListener("pointerdown", event => {
         return;
     }
     if (get("drive-panel").hidden || (mode.value === "real" && !token)) return;
-    // Keep getting pointer events even if the drag leaves the board. We still need the
-    // release event to stop steering.
+    // Catch release outside the board too, or steering sticks.
     field.setPointerCapture(event.pointerId);
     gesture = {id:event.pointerId, xy};
     // console.log(gesture.id, gesture.xy);

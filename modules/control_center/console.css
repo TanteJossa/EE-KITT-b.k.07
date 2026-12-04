@@ -11,7 +11,7 @@ button, select, input { font: inherit }
 input { width: 5em }
 p { margin: 7px 0 }
 .dashboard { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px }
-/* Single-column layout for comparing the board at full width.
+/* Full-width board test
 .dashboard { grid-template-columns: 1fr; }
 .dashboard > section { width: 100%; }
 */
@@ -21,8 +21,7 @@ p { margin: 7px 0 }
 output { display: block; font: 14px/1.5 monospace }
 .readouts output { margin-bottom: 4px }
 /* .readouts output { background: lightyellow; } */
-/* Touch drags on the field pick a point or steer. touch-action keeps the browser from
-   scrolling during that gesture. */
+/* Drag on map = steer or pick. Skip browser scrolling here. */
 #map { display: block; width: 100%; margin: 6px 0; border: 1px solid #aaa; touch-action: none; cursor: crosshair }
 /* #map { outline: 2px dashed orange; } */
 #map text { font: 12px Arial, sans-serif; paint-order: stroke; stroke: white; stroke-width: 3px }
@@ -38,5 +37,5 @@ fieldset .controls { margin-bottom: 5px }
 table { border-collapse: collapse }
 td, th { border: 1px solid #bbb; padding: 3px 8px; text-align: right }
 /* td, th { text-align: left; } */
-/* On a narrow screen the controls fit better below the field. */
+/* Small screen -> controls below map */
 @media (max-width: 720px) { .dashboard { grid-template-columns: 1fr } }

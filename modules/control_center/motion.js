@@ -57,7 +57,7 @@ async function selectReference(reuse) {
     const selection = {channel, start_ms:input.value === "" ? null : input.valueAsNumber};
     // console.log(channel, selection.start_ms, reuse);
 
-    // Keep the same recording when changing just the mic or the start of the clip.
+    // New mic or clip start? Reuse the recording.
     const result = reuse
         ? await command("reference-clip",{capture_id:referenceId,...selection})
         : await command("reference",{...beaconSettings(true),xy:[x,y],...selection});
@@ -110,8 +110,7 @@ window.addEventListener("array-observations", event => {
     const last = points.at(-1);
     // console.log(points.length, last);
     if (!last || (latestArray && last[0] === latestArray[0])) return;
-    // Each fix is [seconds, x in cm, y in cm]. Drop the timestamp for position maths,
-    // but keep it to work out speed.
+    // Fix = [seconds, x cm, y cm]. Time gap -> speed.
     const xy = last.slice(1), previous = points.at(-2);
     if (!motion || performance.now()-observationTime > 1200 || last[0] < latestArray?.[0])
         motion = freshPose(xy);
@@ -125,7 +124,7 @@ window.addEventListener("array-observations", event => {
         motion.speed = .65*motion.speed + .35*Math.min(2,distance/(100*dt));
         if (distance > 1) motion.heading = Math.atan2(dy,dx);
     }
-    // Try the raw fix when comparing how much the smoothing moves it.
+    // Raw fix for comparison
     // motion.xy = xy.slice();
     motion.xy = motion.xy.map((n,i) => n + .4*(xy[i]-n));
     // console.log(xy, motion.xy);
@@ -149,7 +148,7 @@ function renderMotion(result) {
     const marks=get("motion-marks");
     marks.replaceChildren();
     if (measured) marks.append(svg("circle",{cx:measured[0],cy:size-measured[1],r:12,fill:"none",stroke:"#713c91","stroke-width":2}));
-    // Module 4 returns one position for each eighth of the look-ahead time.
+    // One prediction dot every horizon/8.
     for (const [px, py] of path.slice(1)) {
         marks.append(svg("circle", {cx:px, cy:size-py, r:2.8, fill:"#c62828"}));
     }
@@ -167,8 +166,7 @@ async function tick() {
     try {
         if (selectedVehicle !== mode.value) clearMotion();
         const now = performance.now();
-        // performance.now() counts milliseconds, but Module 4 uses seconds. Cap the
-        // step so a delayed frame doesn't jump the car across the field.
+        // Frame ms -> model seconds. Cap dt after a slow frame.
         const dt = Math.min(.25, Math.max(.001,(now-lastTick)/1000));
         // console.log(now, lastTick, dt);
         lastTick = now;
@@ -189,13 +187,12 @@ async function tick() {
         const steer=Number(active.has("left"))-Number(active.has("right"));
         let remaining=dt;
         // console.log(remaining, throttle, steer);
-        // A reset or a new burst can happen while Python is calculating. Only draw the
-        // answer if it still belongs to this run.
+        // Reset or new burst -> skip stale reply.
         const version=revision;
         while (remaining > .00001) {
             const pending=sim && emitted<pulseTotal;
 
-            // Split the step at the next pulse so a measurement lands at its scheduled time.
+            // Split at pulse time so the fix lands on time.
             const step=pending ? Math.min(remaining,Math.max(.00001,nextPulse-simTime)) : remaining;
             const sample=pending && simTime+step>=nextPulse-1e-8;
             // console.log(simTime, nextPulse, step, sample);
@@ -209,7 +206,7 @@ async function tick() {
                 if (sample) {
                     measured=result.measurement;
                     observationTime=performance.now();
-                    // Keep the gap between the mic fix and the model so we can ease the marker towards it.
+                    // Mic fix minus model -> offset to smooth out.
                     targetCorrection=measured.map((n,i)=>n-motion.xy[i]);
                     emitted++;
                     // console.log(emitted, simTime, pulseRate);

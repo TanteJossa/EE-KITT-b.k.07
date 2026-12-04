@@ -1,8 +1,7 @@
 const get = id => document.getElementById(id);
 const field = get("map");
 const size = 460;
-// Holding a key can fire keydown more than once. A Set keeps one entry per held key
-// until keyup removes it.
+// Held key repeats -> Set keeps it once.
 const keys = new Set();
 const directions = {
     ArrowUp: "forward", w: "forward", ArrowDown: "reverse", s: "reverse",
@@ -46,20 +45,18 @@ function grid() {
     // console.log(size, step);
     const pattern = get("lines");
     // console.log(step, size % step);
-    // Fixed 10 cm grid for comparing screenshots.
+    // Same grid for both screenshots
     // pattern.setAttribute("width", 10);
     // pattern.setAttribute("height", 10);
     pattern.setAttribute("width", step);
     pattern.setAttribute("height", step);
-    // Shift the grid by the leftover centimetres so a line passes through the bottom
-    // edge even when the step doesn't divide the field evenly.
+    // Leftover cm -> shift grid onto bottom edge.
     pattern.setAttribute("y", size % step);
     get("line").setAttribute("d", `M0 ${step} V0 H${step}`);
 }
 
 function svg(tag, attributes) {
-    // A circle on this board is an SVG element. The namespace tells the browser how to
-    // draw it.
+    // SVG namespace so the browser draws the shape.
     const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
     // console.log(tag, attributes);
     for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
@@ -72,7 +69,7 @@ function microphones() {
     for (const layout of ["preset", "fitted"]) {
         if (!["both", layout].includes(get("layout").value.toLowerCase())) continue;
         calibration[layout].forEach(([mx, my, mz], index) => {
-            // The field starts at the bottom left, but SVG counts y down from the top.
+            // Field y goes up. SVG y goes down.
             const group = svg("g", {transform: `translate(${mx} ${size-my})`});
             // console.log(index, mx, my, mz);
             const mark = layout === "preset"
@@ -105,8 +102,7 @@ async function loadCalibration() {
     calibration = await response.json();
     microphones();
     get("layout").onchange = microphones;
-    // errors_cm is grouped by mic layout first, then by recording. Each table row
-    // compares the same recording across both layouts.
+    // errors_cm[layout][recording] -> one recording per row
     const {positions, errors_cm} = calibration;
     // console.log(positions, errors_cm);
     positions.forEach((point, i) => row("errors", point.join(", "), errors_cm.map(group => group[i])));
@@ -120,8 +116,7 @@ reset();
 loadCalibration().catch(() => { get("status").textContent = "Could not load calibration results."; });
 
 const trail = get("trail");
-// Each replay or live session gets a new number. If an old request finishes late, its
-// number tells us to ignore it.
+// New run ID -> ignore late replies from the old run.
 let trackingRun = 0;
 function plotPoints(points) {
     trail.replaceChildren();
@@ -154,7 +149,7 @@ get("play").onclick = async () => {
             if (run !== trackingRun) return;
             const elapsed = (now-start)/1000;
 
-            // Only draw the dots that would already have arrived at this point in the replay.
+            // Replay clock decides which dots are visible.
             const visible = points.filter(point => point[0] <= elapsed);
             plotPoints(visible);
             const done = visible.length === points.length;
