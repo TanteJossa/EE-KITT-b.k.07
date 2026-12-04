@@ -50,6 +50,8 @@ class Localization:
         return best_point(points, self.point_delays(points), tdoas)
 
     def point_delays(self, points):
+        # The search grid only stores x and y. Add the speaker height to each row
+        # before measuring the 3D paths to the mics.
         positions = np.column_stack((points, np.full(len(points), self.source_height)))
         return self.make_true_tdoas_grid(positions, self.mic_positions)
 

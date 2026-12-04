@@ -39,6 +39,8 @@ if __name__ == "__main__":
         real_y = record_y[i]
         filenames.append(f"Recordings/record_x{real_x}_y{real_y}.wav")
 
+    # SciPy returns the sample rate separately from the waveform. The localizers need
+    # both to turn sample delays into distances.
     Fs, refsignal = wavfile.read("Recordings/refsignal.wav")
 
     recordings_with_true_positions = []

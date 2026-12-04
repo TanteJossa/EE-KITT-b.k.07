@@ -36,6 +36,8 @@ def run_example():
             *beacon, mic_positions=layout, source_height=SPEAKER_HEIGHT,
         )
         estimates = np.array([localizer.compare_tdoas(row) for row in delays])
+        # Each row holds one recording's x and y error in cm. Taking the norm across
+        # that row gives the distance from the known car position.
         errors.append(np.linalg.norm(estimates - FIT_POSITIONS, axis=1))
     return microphones, rms, np.asarray(errors)
 

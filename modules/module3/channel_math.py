@@ -60,6 +60,8 @@ class ChannelMath:
     peaks, _ = scipy.signal.find_peaks(np.abs(Y), height=0.5 * np.max(np.abs(Y)),
                                        distance=max(1, int(N_seg)))
     # Keep only the peaks with a complete pulse inside the recording
+    # A peak near the end can be loud but still leave too few samples to take a full
+    # beacon period.
     complete = peaks[peaks + N_seg <= len(Y)]
     latest_peak = complete[-1] if complete.size > 0 else (peaks[-1] if peaks.size > 0 else int(np.argmax(np.abs(Y))))
     N_LOS = 50  # Maximum line-of-sight delay, in samples

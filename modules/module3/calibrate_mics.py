@@ -74,6 +74,8 @@ def estimate_microphones(car_xy, tdoas, sample_rate, reference_mic=None):
         # All speakers are in one plane. Fit squared height above it so the
         # range derivative stays useful when a mic lands on that plane.
         bounds = np.asarray(MIC_BOUNDS, dtype=float).T.copy()
+        # The solver works with squared height above the speaker plane, so the vertical
+        # limits need the same conversion as the starting guess.
         bounds[:, 2] = (bounds[:, 2] - SPEAKER_HEIGHT) ** 2
         initial = mic_positions.copy()
         initial[:, 2] = (initial[:, 2] - SPEAKER_HEIGHT) ** 2

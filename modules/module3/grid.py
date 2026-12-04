@@ -42,6 +42,8 @@ def best_point(points, expected, measured):
     measured = np.asarray(measured, dtype=float)
     if measured.shape != expected.shape[1:] or not np.isfinite(measured).all():
         raise ValueError("Supply one finite delay per anchor, in samples.")
+    # Subtracting the measured delay vector compares it with every row of the grid. The
+    # row with the smallest mismatch gives the position.
     index = np.argmin(np.linalg.norm(expected - measured, axis=1))
     return tuple(map(float, points[index]))
 
