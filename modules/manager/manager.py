@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import json
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -30,8 +31,10 @@ def create_controller():
 
 
 class Manager:
-    def __init__(self, controller=None):
+    def __init__(self, controller=None, *, mic_positions=None, source_height=35):
         self.controller = controller if controller is not None else create_controller()
+        self.mic_positions = mic_positions
+        self.source_height = source_height
 
     def run(self, save_recordings=None):
         """Localize each recorded window and optionally save it to CSV."""
@@ -46,6 +49,8 @@ class Manager:
                 bitfreq=bit_frequency,
                 repcount=repetition_count,
                 reprate=repetition_rate,
+                mic_positions=self.mic_positions,
+                source_height=self.source_height,
             )
 
             period = int(round(sample_rate / repetition_rate))
@@ -56,7 +61,10 @@ class Manager:
                 recordings_dir = Path(mkdtemp(prefix="run_", dir=save_recordings))
                 print(f"Saving recordings to {recordings_dir}")
 
-            recordings = self.controller.record_pulses(samplerate=sample_rate)
+            audio_options = {"samplerate": sample_rate}
+            if self.mic_positions is not None:
+                audio_options["channels"] = len(localization.mic_positions)
+            recordings = self.controller.record_pulses(**audio_options)
             try:
                 for recording_index, recording in enumerate(recordings, start=1):
                     if recordings_dir is not None:
@@ -86,5 +94,15 @@ class Manager:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Record and localize KITT's beacon.")
     parser.add_argument("--save-recordings", type=Path, help="Folder for the recorded CSV files")
+    parser.add_argument("--mic-positions", type=Path, help="JSON file with microphone coordinates in cm")
     args = parser.parse_args()
-    Manager().run(save_recordings=args.save_recordings)
+    kwargs = {}
+    if args.mic_positions is not None:
+        try:
+            with args.mic_positions.open(encoding="utf-8") as file:
+                geometry = json.load(file)
+            kwargs["mic_positions"] = geometry["mic_positions"]
+            kwargs["source_height"] = geometry.get("source_height", 27)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(f"Cannot load microphone positions: {error}")
+    Manager(**kwargs).run(save_recordings=args.save_recordings)
