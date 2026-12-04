@@ -20,6 +20,7 @@ class GUI:
         self.field_size = 480
         self.canvas_size = 2 * self.padding + self.field_size
 
+        # For this top view we only need the x and y columns of the mic layout.
         self.mic_positions = MIC_POSITIONS[:, :2]
 
         # Create the main canvas where everything will be drawn

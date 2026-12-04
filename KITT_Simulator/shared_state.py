@@ -24,6 +24,7 @@ class SharedState:
 
     def __new__(cls, x=240, y=30, theta=np.pi/2):
         """Creates a new instance of State if none exists, otherwise returns the existing one."""
+        # The audio simulator needs to see the same car position that the motor model updates.
         if cls._instance is None:
             cls._instance = State(x, y, theta)
         return cls._instance
