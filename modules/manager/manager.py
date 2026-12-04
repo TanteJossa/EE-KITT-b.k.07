@@ -1,15 +1,10 @@
-import sys
-from pathlib import Path
-import time
+"""Run from the repo root with python -m modules.manager.manager."""
 
 import numpy as np
 
+from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
+from .controller import Controller
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-from modules.module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
 '''
 here we can change the parameters of the beacon signal, if needed change the repetition count. 
 Bit frequency / repetition count = repetition rate 
@@ -18,11 +13,6 @@ BEACON_CARRIER_FREQUENCY = 15000
 BEACON_BIT_FREQUENCY = 3000
 BEACON_REPETITION_COUNT = 600
 BEACON_CODE = 100
-
-if __package__:
-    from .Controller import Controller
-else: 
-    from Controller import Controller
 
 
 def create_controller():

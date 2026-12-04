@@ -80,7 +80,7 @@ class Controller:
 
     def make_refsignal(self):
         """Configure the car's beacon and return one period of its reference signal."""
-        reference_path = Path(__file__).resolve().parent.parent / "Recordings" / "refsignal.wav"
+        reference_path = Path(__file__).resolve().parents[2] / "Recordings" / "refsignal.wav"
         sample_rate, signal = wavfile.read(reference_path)
         if signal.ndim != 1:
             raise ValueError(f"Expected a mono reference signal in '{reference_path}'.")
@@ -244,10 +244,7 @@ class Controller:
 
 
 if __name__ == "__main__":
-    if __package__:
-        from .Manager import create_controller
-    else:
-        from Manager import create_controller
+    from .manager import create_controller
 
     controller = create_controller()
     try:

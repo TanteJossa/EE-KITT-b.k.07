@@ -1,12 +1,13 @@
 from pathlib import Path
+import sys
 
 import numpy as np
 from scipy.io import wavfile
 
-if __package__:
-    from .Manager import create_controller
-else:
-    from Manager import create_controller
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from modules.manager.manager import create_controller
 
 
 def make_refsignal(duration=3, samplerate=48000, channels=5, output_path=None):
