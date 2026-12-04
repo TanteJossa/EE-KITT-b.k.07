@@ -50,6 +50,7 @@ async function run(message, operation) {
 function selectDevices(id, rows, empty) {
     const select = get(id);
     const previous = select.value;
+    // console.log(id, previous, rows);
     select.replaceChildren(...rows.map(row => new Option(row.name, row.id)));
     if (!rows.length) select.add(new Option(empty,""));
     if (rows.some(row => String(row.id) === previous)) select.value = previous;
@@ -81,6 +82,7 @@ get("serial-form").onsubmit = event => {
         const query = get("serial-command").value;
         get("serial-reply").textContent = "";
         const result = await command("serial-query", {query});
+        // console.log(query, result.reply);
         get("serial-reply").textContent = result.reply;
         feedback("Received reply to "+query+".");
     });
@@ -152,6 +154,7 @@ async function sendDrive() {
     const active = new Set(Array.from(keys, k => directions[k]));
     const throttle = Number(active.has("forward"))-Number(active.has("reverse"));
     const steer = Number(active.has("left"))-Number(active.has("right"));
+    // console.log(active, throttle, steer);
     if (!throttle && !steer && !moving) return;
     sending = true;
     moving = Boolean(throttle || steer);
@@ -207,6 +210,7 @@ get("measure").onclick = () => run("Measuring beacon pulses…", async () => {
 get("clear").onclick = () => { clearMeasurements(); buttons(); feedback("Calibration points cleared."); };
 get("fit").onclick = () => run("Fitting five microphone positions…", async () => {
     const result = await command("fit", {positions,delays});
+    // console.log(positions, result.mic_positions, result.rms_samples);
     originalLayout ??= calibration.fitted;
     fittedGeometry = result.mic_positions;
     calibration.fitted = fittedGeometry;
@@ -274,6 +278,7 @@ field.addEventListener("pointermove", event => {
     if (mode.value === "sim") { [x,y] = xy; drawCar(); return; }
     keys.clear();
     const dx = xy[0]-gesture.xy[0], dy = xy[1]-gesture.xy[1];
+    // console.log(xy, dx, dy);
     if (Math.abs(dy) > 12) keys.add(dy > 0 ? "w" : "s");
     if (Math.abs(dx) > 12) keys.add(dx > 0 ? "d" : "a");
 });

@@ -112,6 +112,7 @@ window.addEventListener("array-observations", event => {
     if (dt > 0) {
         const dx=xy[0]-previous[1], dy=xy[1]-previous[2];
         const distance=Math.hypot(dx,dy);
+        // console.log(dx, dy, distance, dt);
         motion.speed = .65*motion.speed + .35*Math.min(2,distance/(100*dt));
         if (distance > 1) motion.heading = Math.atan2(dy,dx);
     }
@@ -125,6 +126,7 @@ function renderMotion(result) {
     const bounded = (n,i) => Math.max(0,Math.min(size,n+correction[i]));
     const path = result.path.map(p => p.map(bounded));
     const now = path[0], future = path.at(-1);
+    // console.log(measured, now, future);
     get("current").textContent = formatXY(now);
     get("predicted").textContent = formatXY(future)+" (+"+get("horizon").value+" s)";
     if (measured) get("measured").textContent = formatXY(measured)+" · "+((performance.now()-observationTime)/1000).toFixed(1)+" s ago";
@@ -139,6 +141,7 @@ function renderMotion(result) {
     }
     get("forecast-line").setAttribute("points",path.map(([px,py]) => px+","+(size-py)).join(" "));
     const degrees=motion.heading*180/Math.PI + (motion.direction<0 ? 180 : 0);
+    // console.log(motion.heading, motion.direction, degrees);
     get("car").style.display="";
     get("car").removeAttribute("hidden");
     get("car").setAttribute("transform",`translate(${now[0]} ${size-now[1]}) rotate(${-degrees})`);
@@ -178,6 +181,7 @@ async function tick() {
             // Split the step at the next pulse so a measurement lands at its scheduled time.
             const step=pending ? Math.min(remaining,Math.max(.00001,nextPulse-simTime)) : remaining;
             const sample=pending && simTime+step>=nextPulse-1e-8;
+            // console.log(simTime, nextPulse, step, sample);
             const result=await command("motion",{state:motion,dt:step,horizon:Number(get("horizon").value),throttle,steer,sample});
             if (version!==revision) return;
             motion=result.state;
