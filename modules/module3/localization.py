@@ -133,6 +133,7 @@ class LocalizationCh2ParabolicFastGrid(LocalizationCh2ParabolicFast):
     def __init__(self, *args, **geometry):
         super().__init__(*args, **geometry)
         self.grid_points = grid_points(self.bounds, self.step)
+        # The mics stay put between pulses, so we can reuse the expected delays for every grid point.
         self.grid_tdoas = self.point_delays(self.grid_points)
 
     def compare_tdoas(self, tdoas):

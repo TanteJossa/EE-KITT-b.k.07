@@ -36,6 +36,7 @@ class Controller(KITT):
         print(sounddevice.query_devices())
         print("Enter the device number for sounddevice:")
         device_number = int(input())
+        # Remember the audio input here so each new capture uses the same array.
         self.device = device_number
 
     def make_refsignal(self):

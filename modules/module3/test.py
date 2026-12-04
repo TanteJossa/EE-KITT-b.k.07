@@ -14,6 +14,7 @@ from modules.module3 import TestBench, localization
 
 if __name__ == "__main__":
 
+    # Run each version on the same recordings so their position errors can be compared.
     localizations = [
         localization.Localization,
         localization.LocalizationCh2,

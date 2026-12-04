@@ -43,6 +43,7 @@ class ChannelMath:
     Nx = len(x)
 
     ## Efficient implementation using a convolution
+    # Flipping the reference makes the peak show where the recorded pulse lines up with it.
     hhat = np.convolve(y, x[::-1], mode='full')
     # Do not skip the first Nx-1 samples. The delay can be negative.
     hhat = hhat[:Lhat] # truncate to length Lhat

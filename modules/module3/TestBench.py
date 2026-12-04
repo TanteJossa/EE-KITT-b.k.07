@@ -55,6 +55,7 @@ def test_bench(recordings_with_true_positions, loc_class, refsignal, Fs):
     
     err = np.array(err)
     print("mean error   :", round(np.mean(err), 1), "cm")
+    # A single bad recording can pull up the mean. The median shows the middle result.
     print("median error :", round(np.median(err), 1), "cm")
     print("max error    :", round(np.max(err), 1), "cm")
     print("below 25 cm  :", np.sum(err < 25), "of", len(err))
