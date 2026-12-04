@@ -72,4 +72,5 @@ def search_steps(delays, anchors, sample_rate, bounds, *, negative=False, relati
     coarse = grid_points(bounds, step)
     center = best_point(coarse, expected(coarse), delays)
     fine = refine_points(center, bounds, step)
+    # print(center, fine.shape)
     return center, best_point(fine, expected(fine), delays)

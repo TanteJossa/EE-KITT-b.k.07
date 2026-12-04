@@ -33,6 +33,7 @@ def test_bench(recordings_with_true_positions, loc_class, refsignal, Fs):
 
         e = np.sqrt((x - true_x[i])**2 + (y - true_y[i])**2)
         err.append(e)
+        # print(x, y, e)
         tdoa_str = np.array2string(np.round(tdoa, 1), max_line_width=10_000)
 
         print(

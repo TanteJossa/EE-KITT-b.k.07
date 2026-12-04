@@ -39,6 +39,7 @@ def run_example():
         # Each row holds one recording's x and y error in cm. Taking the norm across
         # that row gives the distance from the known car position.
         errors.append(np.linalg.norm(estimates - FIT_POSITIONS, axis=1))
+    # print(rms, errors)
     return microphones, rms, np.asarray(errors)
 
 

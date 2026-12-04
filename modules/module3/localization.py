@@ -162,6 +162,7 @@ class LocalizationCh2ParabolicFastGridNoCutVector(LocalizationCh2ParabolicFastGr
 class LocalizationCh2ParabolicFastGridNoCutVectorRefine(LocalizationCh2ParabolicFastGridNoCutVector):
     def compare_tdoas(self, tdoas):
         x, y = super().compare_tdoas(tdoas)
+        # print(x, y, tdoas)
         return self.refine_tdoas(tdoas, x, y)
 
     def refine_tdoas(self, tdoas, x_center, y_center):

@@ -37,6 +37,7 @@ if __name__ == "__main__":
     for i in range(len(record_x)):
         real_x = record_x[i]
         real_y = record_y[i]
+        # print(i, real_x, real_y)
         filenames.append(f"Recordings/record_x{real_x}_y{real_y}.wav")
 
     # SciPy returns the sample rate separately from the waveform. The localizers need

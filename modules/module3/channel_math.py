@@ -91,6 +91,7 @@ class ChannelMath:
     y1 = np.abs(h[p])
     y2 = np.abs(h[p + 1])
     d = y0 - 2 * y1 + y2
+    # print(p, y0, y1, y2)
     if d == 0:
         return p
     return p + 0.5 * (y0 - y2) / d

@@ -96,6 +96,7 @@ def estimate_microphones(car_xy, tdoas, sample_rate, reference_mic=None):
         mic_positions = unpack(result.x)
 
     rms_samples = np.sqrt(np.mean(errors(mic_positions) ** 2, axis=0))
+    # print(mic_positions, rms_samples)
     return mic_positions, rms_samples
 
 
