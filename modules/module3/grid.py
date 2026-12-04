@@ -45,6 +45,12 @@ def best_point(points, expected, measured):
 
 def search_position(delays, anchors, sample_rate, bounds, *, negative=False, relative=True):
     """Search 2D or 3D coordinates using relative delays or anchored arrival times."""
+    _, refined = search_steps(delays, anchors, sample_rate, bounds, negative=negative, relative=relative)
+    return refined
+
+
+def search_steps(delays, anchors, sample_rate, bounds, *, negative=False, relative=True):
+    """Return the best coarse and fine grid points."""
     anchors = np.asarray(anchors, dtype=float)
     if anchors.ndim != 2 or anchors.shape[1] not in (2, 3) or anchors.shape[1] != len(bounds):
         raise ValueError("Search bounds must match the 2D or 3D anchor coordinates.")
@@ -61,4 +67,4 @@ def search_position(delays, anchors, sample_rate, bounds, *, negative=False, rel
     coarse = grid_points(bounds, step)
     center = best_point(coarse, expected(coarse), delays)
     fine = refine_points(center, bounds, step)
-    return best_point(fine, expected(fine), delays)
+    return center, best_point(fine, expected(fine), delays)

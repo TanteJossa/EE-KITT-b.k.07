@@ -21,6 +21,12 @@ MIC_BOUNDS = ((-50, 510), (-50, 510), (SPEAKER_HEIGHT, 200))
 WILLEM_DIR = Path(__file__).resolve().parents[2] / "Recordings" / "willem"
 
 
+def anchored_arrivals(car_positions, tdoas, sample_rate, reference_mic):
+    """Recover travel times in samples using the known position of Mic 1."""
+    anchor_arrivals = travel_samples(car_positions, np.asarray(reference_mic)[None, :], sample_rate)
+    return anchor_arrivals + tdoas
+
+
 def estimate_microphones(car_xy, tdoas, sample_rate, reference_mic=None):
     """Use simultaneous channel delays relative to Mic 1, in samples."""
     car_xy = np.asarray(car_xy, dtype=float)
@@ -44,10 +50,10 @@ def estimate_microphones(car_xy, tdoas, sample_rate, reference_mic=None):
 
     # Undo the subtraction of Mic 1 using its path from each known car point.
     # In the reversed problem the car positions act as the anchors.
-    anchor_arrivals = travel_samples(car_positions, anchor[None, :], sample_rate)[:, 0]
+    channel_arrivals = anchored_arrivals(car_positions, tdoas, sample_rate, anchor)
     mic_positions = [anchor]
     for channel in range(1, tdoas.shape[1]):
-        arrivals = anchor_arrivals + tdoas[:, channel]
+        arrivals = channel_arrivals[:, channel]
         grid_position = search_position(
             -arrivals, car_positions, sample_rate, MIC_BOUNDS, negative=True, relative=False,
         )
@@ -65,14 +71,25 @@ def estimate_microphones(car_xy, tdoas, sample_rate, reference_mic=None):
 
     if reference_mic is None:
         # With no measured mic, fit the common reference at the same time.
-        bounds = np.tile(np.asarray(MIC_BOUNDS).T, (1, len(M_loc)))
+        # All speakers are in one plane. Fit squared height above it so the
+        # range derivative stays useful when a mic lands on that plane.
+        bounds = np.asarray(MIC_BOUNDS, dtype=float).T.copy()
+        bounds[:, 2] = (bounds[:, 2] - SPEAKER_HEIGHT) ** 2
+        initial = mic_positions.copy()
+        initial[:, 2] = (initial[:, 2] - SPEAKER_HEIGHT) ** 2
+
+        def unpack(coordinates):
+            positions = coordinates.reshape(-1, 3).copy()
+            positions[:, 2] = SPEAKER_HEIGHT + np.sqrt(positions[:, 2])
+            return positions
+
         result = least_squares(
-            lambda coordinates: errors(coordinates.reshape(-1, 3)).ravel(),
-            mic_positions.ravel(), bounds=bounds,
+            lambda coordinates: errors(unpack(coordinates)).ravel(),
+            initial.ravel(), bounds=np.tile(bounds, (1, len(M_loc))), x_scale="jac",
         )
         if not result.success or np.linalg.matrix_rank(result.jac) < result.x.size:
             raise ValueError("The fit could not resolve every mic. Add more positions or measure Mic 1.")
-        mic_positions = result.x.reshape(-1, 3)
+        mic_positions = unpack(result.x)
 
     rms_samples = np.sqrt(np.mean(errors(mic_positions) ** 2, axis=0))
     return mic_positions, rms_samples
