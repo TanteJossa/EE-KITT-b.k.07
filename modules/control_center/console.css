@@ -28,4 +28,5 @@ fieldset .controls { margin-bottom: 5px }
 #feedback { border-top: 1px dotted #999; padding-top: 5px }
 table { border-collapse: collapse }
 td, th { border: 1px solid #bbb; padding: 3px 8px; text-align: right }
+/* On a narrow screen the controls fit better below the field. */
 @media (max-width: 720px) { .dashboard { grid-template-columns: 1fr } }

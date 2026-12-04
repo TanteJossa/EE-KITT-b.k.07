@@ -32,6 +32,7 @@ class ControlCenterServer(ThreadingHTTPServer):
 class ControlCenterHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         host = self.headers.get("Host", "")
+        # Chrome can open the same dashboard using either localhost or 127.0.0.1.
         local = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
         if (host not in local or self.headers.get("Origin") != f"http://{host}"
                 or self.headers.get_content_type() != "application/json"):
