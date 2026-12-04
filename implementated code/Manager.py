@@ -5,11 +5,11 @@ import time
 import numpy as np
 
 
-MODULE3_PATH = Path(__file__).resolve().parent / "module3"
-if str(MODULE3_PATH) not in sys.path:
-    sys.path.insert(0, str(MODULE3_PATH))
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from Localizations import LocalizationCh2ParabolicFastGridNoCutVectorRefine
+from modules.module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
 '''
 here we can change the parameters of the beacon signal, if needed change the repetition count. 
 Bit frequency / repetition count = repetition rate 

@@ -1,6 +1,6 @@
 import time
 from scipy.io import wavfile
-from ChannelMath import ChannelMath
+from .channel_math import ChannelMath
 import numpy as np
 
 

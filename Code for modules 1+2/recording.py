@@ -15,8 +15,8 @@ import os
 import sys
 from scipy.io import wavfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'modules', 'module3'))
-from Localizations import LocalizationCh2ParabolicFastGridNoCutVectorRefine
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+from modules.module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
 from Module1 import KITT
 
 print(sounddevice.query_devices())

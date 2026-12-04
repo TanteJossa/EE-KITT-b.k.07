@@ -1,25 +1,30 @@
 import json
 import os
+from pathlib import Path
+import sys
 
-import Localizations
 import numpy as np
 from scipy.io import wavfile
-import TestBench
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from modules.module3 import TestBench, localization
 
 
 if __name__ == "__main__":
 
     localizations = [
-        Localizations.Localization,
-        Localizations.LocalizationCh2,
-        Localizations.LocalizationParabolic,
-        Localizations.LocalizationCh2Parabolic,
-        Localizations.LocalizationCh2ParabolicNoCut,
-        Localizations.LocalizationCh2ParabolicFast,
-        Localizations.LocalizationCh2ParabolicFastGrid,
-        Localizations.LocalizationCh2ParabolicFastGridNoCut,
-        Localizations.LocalizationCh2ParabolicFastGridNoCutVector,
-        Localizations.LocalizationCh2ParabolicFastGridNoCutVectorRefine
+        localization.Localization,
+        localization.LocalizationCh2,
+        localization.LocalizationParabolic,
+        localization.LocalizationCh2Parabolic,
+        localization.LocalizationCh2ParabolicNoCut,
+        localization.LocalizationCh2ParabolicFast,
+        localization.LocalizationCh2ParabolicFastGrid,
+        localization.LocalizationCh2ParabolicFastGridNoCut,
+        localization.LocalizationCh2ParabolicFastGridNoCutVector,
+        localization.LocalizationCh2ParabolicFastGridNoCutVectorRefine
     ]
 
     # Coordinates of the recordings
@@ -41,12 +46,12 @@ if __name__ == "__main__":
         
     results = {}
 
-    for localization in localizations:
-        error_data = TestBench.test_bench(recordings_with_true_positions, localization, refsignal, Fs)
-        times = TestBench.speed_test(recordings_with_true_positions, localization, refsignal, Fs)
+    for localization_class in localizations:
+        error_data = TestBench.test_bench(recordings_with_true_positions, localization_class, refsignal, Fs)
+        times = TestBench.speed_test(recordings_with_true_positions, localization_class, refsignal, Fs)
 
         # keep the speed and the errors together per class
-        results[localization.__name__] = {
+        results[localization_class.__name__] = {
             "speed": {
                 "runs_s": [round(float(t), 4) for t in times],
                 "mean_s": round(float(np.mean(times)), 4),
