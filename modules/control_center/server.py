@@ -10,6 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/calibration.json": ("calibration.json", "application/json"),
     "/field.js": ("field.js", "text/javascript; charset=utf-8"),
 }
 
