@@ -15,6 +15,7 @@ class KITT:
         R = 100 #was 2500
         R = R.to_bytes(2, byteorder="big")
         C = 1  #maximum = 4294967295
+        # The beacon code takes four bytes on the wire, even for a small code.
         C = C.to_bytes(4, byteorder="big")
 
         self.port.write(b'F' + F + b'\n')    # carrier frequency

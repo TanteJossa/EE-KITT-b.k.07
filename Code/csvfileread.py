@@ -43,6 +43,7 @@ merged_df = pd.DataFrame(merged_data, columns=['Time', 'Distance'])
 # 
 # TODO: calculate velocity (change in distance over change in time)
 #merged_df['Velocity'] = np.gradient(merged_df['Distance'], merged_df['Time'])
+# The distance to the wall drops as the car moves forward, so we flip the sign.
 merged_df['Velocity'] = (
     -merged_df['Distance'].diff() /
     merged_df['Time'].diff()

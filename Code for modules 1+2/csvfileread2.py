@@ -34,6 +34,7 @@ for index, row in data.iterrows():
     time_stamp = row['Time']
 
     # Add valid left sensor measurement
+    # A missing reading on one side still leaves us with a sample from the other side.
     if pd.notna(row['Distance_L']):
         merged_data.append([time_stamp, row['Distance_L']])
 
