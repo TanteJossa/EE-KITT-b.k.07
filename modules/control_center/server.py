@@ -32,7 +32,7 @@ class ControlCenterServer(ThreadingHTTPServer):
 class ControlCenterHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         host = self.headers.get("Host", "")
-        # Chrome can open the same dashboard using either localhost or 127.0.0.1.
+        # Same dashboard at localhost or 127.0.0.1.
         local = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
         # print(host, local)
         if (host not in local or self.headers.get("Origin") != f"http://{host}"
@@ -57,8 +57,7 @@ class ControlCenterHandler(BaseHTTPRequestHandler):
             result = {"error": str(error)}
             code = 400
             # print(self.path, code)
-        # Content-Length counts bytes. Encode the JSON first so a non-ASCII device name
-        # has the right response length.
+        # JSON -> bytes first. Content-Length counts bytes.
         body = json.dumps(result).encode()
         # print(code, len(body))
         # print(self.path, code, len(body))
@@ -113,10 +112,9 @@ def main():
     parser.add_argument("--mic-layout", choices=["preset", "fitted"], default="preset")
     args = parser.parse_args()
     # print(args.port, args.live, args.mic_layout)
-    # utf-8-sig also handles a calibration file saved with a byte-order mark at the
-    # start.
+    # utf-8-sig skips the BOM if present.
     layouts = json.loads((HERE / "calibration.json").read_text(encoding="utf-8-sig"))
-    # Preview the preset layout on its own.
+    # Preset layout only
     # preview = layouts['preset']
     # print(len(preview), preview[0])
     try:
@@ -129,7 +127,7 @@ def main():
         layouts["preset"] = MIC_POSITIONS.tolist()
         server.layouts = layouts
 
-        # All dashboard requests share this controller so two tabs cannot each claim the car.
+        # All tabs share one car controller.
         server.controls = Controls(server.track)
         server.replay = recording_track()
         # print(args.mic_layout, len(server.replay))

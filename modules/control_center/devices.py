@@ -8,15 +8,14 @@ from serial.tools import list_ports
 
 
 def bluetooth_devices():
-    # Windows classic Bluetooth supplies both the pairing and connection flags.
+    # Windows Bluetooth flags: paired vs connected
     class Search(ct.Structure):
         _fields_ = [("size", wt.DWORD), ("authenticated", wt.BOOL),
                     ("remembered", wt.BOOL), ("unknown", wt.BOOL),
                     ("connected", wt.BOOL), ("inquiry", wt.BOOL),
                     ("timeout", wt.BYTE), ("radio", wt.HANDLE)]
 
-    # Windows fills this struct directly. The field order and widths have to match the
-    # Bluetooth API, including the space for the device name.
+    # Match Windows field order and sizes, including the name buffer.
     class Device(ct.Structure):
         _fields_ = [("size", wt.DWORD), ("address", ct.c_uint64),
                     ("device_class", wt.DWORD), ("connected", wt.BOOL),
@@ -38,8 +37,7 @@ def bluetooth_devices():
     if handle:
         try:
             while True:
-                # Windows gives the Bluetooth address as an integer. Twelve hex digits
-                # keep the leading zeros when matching it to a COM port.
+                # Address -> 12 hex digits. Keep leading zeros for COM lookup.
                 devices.append(dict(name=device.name, address=f"{device.address:012X}",
                                     connected=bool(device.connected)))
                 # print(device.name, bool(device.connected))
@@ -69,10 +67,10 @@ def discover():
             # print(len(bluetooth), len(ports))
         except OSError as error:
             warnings.append(str(error))
-            # Just check which COM ports Windows lists.
+            # Quick port list
             # for port in ports:
             #     print(port['id'], port['name'])
-    # Windows includes the Bluetooth address in the hardware ID of the matching COM port.
+    # Find Bluetooth address inside COM hardware ID.
     for device in bluetooth:
         device["ports"] = [p["id"] for p in ports if device["address"] in p["hardware"].upper()]
         # print(device["name"], device["ports"])

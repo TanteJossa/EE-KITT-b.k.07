@@ -65,7 +65,7 @@ class Controls:
 
     def expire(self, generation):
         with self.lock:
-            # An old stop timer can wake up just after a fresh drive command arrives.
+            # Ignore stale stop timers after a new drive command.
             if generation == self.generation:
                 self.halt()
 
@@ -133,7 +133,7 @@ class Controls:
         try:
             port.timeout = 2
 
-            # Discard leftover bytes so an old reply cannot pass the next connection check.
+            # Flush old reply before checking the port.
             port.reset_input_buffer()
             car.send_command(query + "\n")
             reply = port.read_until(b"\x04", size=4096)
@@ -228,8 +228,7 @@ class Controls:
         signal = samples[:, channel].astype(float)
         # print(selected, channel, signal.shape)
         block = self.rate // 1000
-        # Reshape one mic channel into short rows to measure its loudness over time.
-        # Trim the last partial row so reshape has a whole number of blocks.
+        # One mic -> whole blocks -> loudness per block. Drop leftover samples.
         frames = signal[:len(signal)//block*block].reshape(-1, block)
         levels = np.sqrt(np.mean(frames**2, axis=1))
         # print(channel, levels.min(), levels.max())
@@ -251,18 +250,16 @@ class Controls:
             if not 0 <= ms <= max_start:
                 raise ValueError(f"Choose a start between 0 and {max_start:.2f} ms.")
 
-            # The field in the UI is in milliseconds. The WAV slice needs a sample index.
+            # UI milliseconds -> WAV sample index
             start = round(ms*self.rate/1000)
         # print(channel, start, period)
         clip = signal[start:start+period]
         # print(start, period, clip.shape)
         spectrum = np.abs(np.fft.rfft((clip-clip.mean()) * np.hanning(len(clip))))
-        # Bin zero is the DC level. Add one back after skipping it, then convert the
-        # bin number to Hz.
+        # Skip DC -> add 1 to bin index -> Hz
         dominant = float(np.argmax(spectrum[1:])+1) * self.rate / len(clip)
         # print(dominant, self.rate, len(clip))
-        # Peak indices count blocks. Convert their spacing to seconds before taking the
-        # reciprocal for pulses per second.
+        # Peak gaps in blocks -> seconds -> pulses/s
         intervals = np.diff(peaks)*block/self.rate
         measured = None if not len(intervals) else round(1/np.median(intervals), 2)
         # print(intervals, measured)

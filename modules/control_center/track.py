@@ -6,7 +6,7 @@ from threading import Lock
 
 class PositionTrack:
     def __init__(self):
-        # Only the most recent dots are sent to the browser on each update.
+        # Keep last 150 dots for the board.
         self.points = deque(maxlen=150)
         self.lock = Lock()
         self.message = "Waiting for a pulse"
@@ -20,8 +20,7 @@ class PositionTrack:
 
     def snapshot(self):
         with self.lock:
-            # Copy the deque while holding the lock so the HTTP reply gets one
-            # consistent list, even if a new fix arrives.
+            # Lock -> copy points before the next fix.
             return {"points": list(self.points), "message": self.message}
 
 
@@ -48,16 +47,15 @@ def recording_track():
     period = finder.N_seg
     # print(period, period/rate)
 
-    # Step through the WAV one beacon period at a time, just like live capture.
+    # WAV -> one beacon period per window
     for end in range(period, len(samples) + 1, period):
-        # Look at a single window at a time in the replay.
+        # First window only
         # if end != period:
         #     continue
         window = samples[end-period:end]
         # print(end, period, window.shape)
         if np.max(np.abs(window)) >= 0.005:
-            # end counts samples from the start of the WAV. Dividing by the rate gives
-            # the replay time in seconds.
+            # Sample index / rate -> replay seconds
             track.append(end / rate, finder.locate(window))
             # print(end/rate, len(track.points))
     return track.snapshot()["points"]

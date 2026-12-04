@@ -15,7 +15,7 @@ def initial_state(xy):
 def model_from(state):
     model = KittDynamics(5.6, .335, 5.9, 8.3, rolling_friction=1.2)
 
-    # Field coordinates come in as cm. Module 4 does the driving maths in metres.
+    # Board cm -> model metres
     model.position = np.asarray(state["xy"], dtype=float) / 100
     # print(state['xy'], model.position)
     model.orientation = float(state["heading"])
@@ -28,9 +28,7 @@ def model_from(state):
 
 
 def advance(model, direction, throttle, steer, seconds):
-    # Module 4 uses a positive speed. Reverse changes the travel heading.
-    # Split a long update into short steps so a turn is drawn as a curve even when the
-    # browser updates slowly.
+    # Reverse flips heading. Short steps keep turns curved.
     count = max(1, ceil(seconds / .025))
     # print(seconds, count, seconds/count)
     for _ in range(count):
@@ -62,16 +60,15 @@ def integrate(state, throttle, steer, dt, horizon):
     acceleration = (model.velocity-old_speed)/dt if dt else 0.
     # print(old_speed, model.velocity, dt)
     path = [xy]
-    # Run the prediction on a copy so looking ahead doesn't move the actual car.
-    # Straight-line estimate for comparison with the model.
+    # Forecast on a copy. Keep current pose.
+    # Straight-line comparison
     # heading = np.array([np.cos(model.orientation), np.sin(model.orientation)])
     # endpoint = model.position + heading * model.velocity * horizon
     forecast = deepcopy(model)
     for _ in range(8):
         direction = advance(forecast, direction, throttle, steer, horizon/8)
         # print(forecast.position, forecast.velocity)
-        # The model uses a NumPy array in metres. The browser expects a plain [x, y]
-        # list in centimetres.
+        # NumPy metres -> [x, y] in cm
         path.append((forecast.position*100).tolist())
         # print(horizon, path[-1])
     # print(xy, model.velocity, acceleration)
