@@ -113,6 +113,8 @@ class GUI:
 
     def check_collision(self):
         # Define the car polygon based on the current state
+        # Shapely checks the corners of the car against the field. Checking just the
+        # centre would miss a corner sticking out.
         car_polygon = Polygon([
             (self.state.x - self.car_width / 2, self.state.y - self.car_height / 2),
             (self.state.x + self.car_width / 2, self.state.y - self.car_height / 2),

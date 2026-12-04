@@ -104,6 +104,8 @@ class Stream:
         length = min(len(arr) for arr in arrays)
         arrays = [arr[:length] for arr in arrays]
 
+        # vstack puts each mic on a separate row. Reading down the columns gives all
+        # five mics for sample 0, then all five for sample 1.
         interleaved_list = np.vstack(arrays).reshape((-1,), order='F')
         buffer = interleaved_list.astype(np.float32)
         return buffer

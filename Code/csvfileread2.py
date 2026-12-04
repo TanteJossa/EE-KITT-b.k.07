@@ -50,6 +50,8 @@ merged_df = pd.DataFrame(
 )
 
 # Sort by time and remove duplicate timestamps
+# Left and right readings can have the same timestamp. A stable sort keeps their
+# original order when the times tie.
 merged_df = merged_df.sort_values('Time', kind='stable')
 merged_df = merged_df.drop_duplicates(
     subset='Time',
