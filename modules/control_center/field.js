@@ -1,11 +1,14 @@
 const get = id => document.getElementById(id);
 const field = get("map");
 const size = 460;
+// Holding a key can fire keydown more than once. A Set keeps one entry per held key
+// until keyup removes it.
 const keys = new Set();
 const directions = {
     ArrowUp: "forward", w: "forward", ArrowDown: "reverse", s: "reverse",
     ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right",
 };
+
 let calibration;
 let x, y, angle;
 
@@ -23,6 +26,7 @@ function reset() {
     angle = 90;
     drawCar();
 }
+
 get("reset").onclick = () => { reset(); field.focus(); };
 field.onkeydown = event => {
     if (get("drive-panel").hidden) return;
@@ -31,6 +35,7 @@ field.onkeydown = event => {
         keys.add(event.key);
     }
 };
+
 window.addEventListener("keyup", event => keys.delete(event.key));
 field.onblur = window.onblur = () => keys.clear();
 document.addEventListener("visibilitychange", () => keys.clear());
@@ -44,6 +49,8 @@ function grid() {
 }
 
 function svg(tag, attributes) {
+    // A circle on this board is an SVG element. The namespace tells the browser how to
+    // draw it.
     const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
     for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
     return element;
@@ -69,6 +76,7 @@ function microphones() {
         });
     }
 }
+
 function row(parent, label, values) {
     const tr = document.createElement("tr");
     for (const value of [label, ...values.map(n => n.toFixed(1))]) {
@@ -76,16 +84,20 @@ function row(parent, label, values) {
     }
     get(parent).append(tr);
 }
+
 async function loadCalibration() {
     const response = await fetch("/calibration.json");
     if (!response.ok) throw new Error();
     calibration = await response.json();
     microphones();
     get("layout").onchange = microphones;
+    // errors_cm is grouped by mic layout first, then by recording. Each table row
+    // compares the same recording across both layouts.
     const {positions, errors_cm} = calibration;
     positions.forEach((point, i) => row("errors", point.join(", "), errors_cm.map(group => group[i])));
     row("mean", "Mean", errors_cm.map(group => group.reduce((a,b) => a+b, 0) / group.length));
 }
+
 get("grid").onchange = grid;
 grid();
 reset();
@@ -93,6 +105,8 @@ reset();
 loadCalibration().catch(() => { get("status").textContent = "Could not load calibration results."; });
 
 const trail = get("trail");
+// Each replay or live session gets a new number. If an old request finishes late, its
+// number tells us to ignore it.
 let trackingRun = 0;
 function plotPoints(points) {
     trail.replaceChildren();
@@ -104,11 +118,13 @@ function plotPoints(points) {
         trail.append(dot);
     }
 }
+
 async function readJson(path) {
     const response = await fetch(path);
     if (!response.ok) throw new Error("Request failed");
     return response.json();
 }
+
 get("play").onclick = async () => {
     const run = ++trackingRun;
     plotPoints([]);
@@ -118,6 +134,8 @@ get("play").onclick = async () => {
         function frame(now) {
             if (run !== trackingRun) return;
             const elapsed = (now-start)/1000;
+
+            // Only draw the dots that would already have arrived at this point in the replay.
             const visible = points.filter(point => point[0] <= elapsed);
             plotPoints(visible);
             const done = visible.length === points.length;
@@ -129,6 +147,7 @@ get("play").onclick = async () => {
         if (run === trackingRun) get("tracking").textContent = "Recording unavailable.";
     }
 };
+
 async function liveTrack() {
     const run = ++trackingRun;
     plotPoints([]);
@@ -150,6 +169,7 @@ async function liveTrack() {
     }
     await update();
 }
+
 get("live").onclick = liveTrack;
 readJson("/api/status").then(status => {
     if (status.live) {

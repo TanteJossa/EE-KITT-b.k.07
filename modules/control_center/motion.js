@@ -12,6 +12,7 @@ function beaconSettings(single=false) {
         throw new Error("Choose 1–100 pulses at 1–10 Hz.");
     return {count,hz};
 }
+
 function beginBurst(continuous=false) {
     try {
         const {count,hz} = beaconSettings(continuous);
@@ -20,10 +21,12 @@ function beginBurst(continuous=false) {
         showPulseCount();
     } catch (error) { feedback(error.message); }
 }
+
 function showPulseCount() {
     get("pulse-progress").textContent = (pulseTotal === Infinity ? "Continuous · "+emitted : emitted+" / "+pulseTotal)+" pulses · "+pulseRate+" Hz · "+(1000/pulseRate).toFixed(0)+" ms apart"+
         (emitted === pulseTotal ? " · complete" : "");
 }
+
 get("emit").onclick = () => beginBurst();
 get("continuous").onclick = () => {
     if (mode.value === "sim") return beginBurst(true);
@@ -33,6 +36,7 @@ get("continuous").onclick = () => {
         feedback("Beacon running.");
     });
 };
+
 get("stop-beacon").onclick = () => run("Stopping beacon…", async () => {
     if (mode.value === "real") await command("beacon-off");
     pulseTotal=emitted;
@@ -40,12 +44,15 @@ get("stop-beacon").onclick = () => run("Stopping beacon…", async () => {
     get("pulse-progress").textContent = "Beacon stopped.";
     feedback("Beacon stopped.");
 });
+
 let referenceId = null;
 async function selectReference(reuse) {
     const channel = Number(get("ref-mic").value) || null;
     const input = get("ref-start");
     if (input.validity.badInput || input.valueAsNumber < 0) throw new Error("Enter a positive start time or leave it blank for automatic selection.");
     const selection = {channel, start_ms:input.value === "" ? null : input.valueAsNumber};
+
+    // Keep the same recording when changing just the mic or the start of the clip.
     const result = reuse
         ? await command("reference-clip",{capture_id:referenceId,...selection})
         : await command("reference",{...beaconSettings(true),xy:[x,y],...selection});
@@ -58,6 +65,7 @@ async function selectReference(reuse) {
         " · spectral peak "+result.dominant_hz+" Hz · latest possible start "+result.max_ms.toFixed(2)+" ms";
     feedback("Reference clip ready.");
 }
+
 get("reference").onclick = () => run("Capturing a test reference…",()=>selectReference(false));
 get("ref-apply").onclick = () => run("Updating the reference clip…",()=>selectReference(true));
 function clearMotion() {
@@ -86,6 +94,7 @@ function clearMotion() {
         else nextPulse=0;
     }
 }
+
 window.addEventListener("car-placed",clearMotion);
 mode.addEventListener("change",clearMotion);
 window.addEventListener("array-observations", event => {
@@ -93,6 +102,8 @@ window.addEventListener("array-observations", event => {
     const points = event.detail;
     const last = points.at(-1);
     if (!last || (latestArray && last[0] === latestArray[0])) return;
+    // Each fix is [seconds, x in cm, y in cm]. Drop the timestamp for position maths,
+    // but keep it to work out speed.
     const xy = last.slice(1), previous = points.at(-2);
     if (!motion || performance.now()-observationTime > 1200 || last[0] < latestArray?.[0])
         motion = freshPose(xy);
@@ -107,6 +118,7 @@ window.addEventListener("array-observations", event => {
     measured=xy; latestArray=last; observationTime=performance.now();
     revision++;
 });
+
 const formatXY = xy => "x "+xy[0].toFixed(1)+" · y "+xy[1].toFixed(1);
 function renderMotion(result) {
     const bounded = (n,i) => Math.max(0,Math.min(size,n+correction[i]));
@@ -131,6 +143,7 @@ function renderMotion(result) {
     get("car").setAttribute("transform",`translate(${now[0]} ${size-now[1]}) rotate(${-degrees})`);
     get("pose").textContent = (mode.value==="sim" ? "Simulator" : "Microphone array")+" · "+formatXY(now)+" cm";
 }
+
 async function tick() {
     try {
         if (selectedVehicle !== mode.value) clearMotion();
@@ -153,9 +166,13 @@ async function tick() {
         const throttle=Number(active.has("forward"))-Number(active.has("reverse"));
         const steer=Number(active.has("left"))-Number(active.has("right"));
         let remaining=dt;
+        // A reset or a new burst can happen while Python is calculating. Only draw the
+        // answer if it still belongs to this run.
         const version=revision;
         while (remaining > .00001) {
             const pending=sim && emitted<pulseTotal;
+
+            // Split the step at the next pulse so a measurement lands at its scheduled time.
             const step=pending ? Math.min(remaining,Math.max(.00001,nextPulse-simTime)) : remaining;
             const sample=pending && simTime+step>=nextPulse-1e-8;
             const result=await command("motion",{state:motion,dt:step,horizon:Number(get("horizon").value),throttle,steer,sample});
@@ -169,7 +186,9 @@ async function tick() {
                     observationTime=performance.now();
                     // Keep the gap between the mic fix and the model so we can ease the marker towards it.
                     targetCorrection=measured.map((n,i)=>n-motion.xy[i]);
-                    emitted++; nextPulse+=1/pulseRate; showPulseCount();
+                    emitted++;
+                    nextPulse += 1 / pulseRate;
+                    showPulseCount();
                 }
                 correction=correction.map((n,i)=>n+(1-Math.exp(-step/.3))*(targetCorrection[i]-n));
             }
@@ -180,5 +199,6 @@ async function tick() {
         get("velocity").textContent="Motion estimate unavailable · "+error.message;
     } finally { setTimeout(tick,55); }
 }
+
 clearMotion();
 tick();
