@@ -8,8 +8,8 @@ from ..module4.dynamics import KittDynamics
 
 
 def initial_state(xy):
-    return dict(xy=xy, heading=pi/2, speed=0., direction=1, active=False,
-                target=False, delay=0.)
+    return dict(xy=xy, heading=pi/2, speed=0., direction=1, active=0,
+                target=0, delay=0.)
 
 
 def model_from(state):
@@ -27,37 +27,34 @@ def model_from(state):
     return model
 
 
-def advance(model, direction, throttle, steer, seconds):
-    # Reverse flips heading. Short steps keep turns curved.
+def advance(model, throttle, steer, seconds):
+    # Short steps keep the turn curved at forward and reverse speeds.
     count = max(1, ceil(seconds / .025))
     # print(seconds, count, seconds/count)
     for _ in range(count):
-        if throttle and throttle != direction and model.velocity < .01:
-            model.orientation += pi
-            direction = throttle
-            # print(throttle, direction, model.orientation)
-        radius = direction * steer * .85 if steer else float("inf")
-        # print(direction, radius, throttle)
-        model.update(throttle == direction, radius, seconds/count)
+        radius = steer * .85 if steer else float("inf")
+        # print(radius, throttle)
+        model.update(throttle, radius, seconds/count)
         bounded = np.clip(model.position, 0, 4.60)
         # print(model.position, bounded)
         if not np.array_equal(bounded, model.position):
             model.velocity = 0.
             model.position = bounded
             # print(model.position, model.velocity)
-    return direction
+    return model.velocity
 
 
 def integrate(state, throttle, steer, dt, horizon):
     model = model_from(state)
     old_speed = model.velocity
-    direction = advance(model, state["direction"], throttle, steer, dt)
+    advance(model, throttle, steer, dt)
     xy = (model.position * 100).tolist()
-    # print(xy, direction, dt)
-    state = dict(xy=xy, speed=model.velocity, heading=model.orientation, direction=direction,
-                 active=model.active_motor, target=model.target_motor,
-                 delay=max(0., model.switch_time-model.time))
-    acceleration = (model.velocity-old_speed)/dt if dt else 0.
+    # print(xy, model.velocity, dt)
+    state = dict(xy=xy, speed=float(model.velocity), heading=float(model.orientation),
+                 direction=1 if model.velocity >= 0 else -1,
+                 active=int(model.active_motor), target=int(model.target_motor),
+                 delay=float(max(0., model.switch_time-model.time)))
+    acceleration = float((model.velocity-old_speed)/dt) if dt else 0.
     # print(old_speed, model.velocity, dt)
     path = [xy]
     # Forecast on a copy. Keep current pose.
@@ -66,7 +63,7 @@ def integrate(state, throttle, steer, dt, horizon):
     # endpoint = model.position + heading * model.velocity * horizon
     forecast = deepcopy(model)
     for _ in range(8):
-        direction = advance(forecast, direction, throttle, steer, horizon/8)
+        advance(forecast, throttle, steer, horizon/8)
         # print(forecast.position, forecast.velocity)
         # NumPy metres -> [x, y] in cm
         path.append((forecast.position*100).tolist())

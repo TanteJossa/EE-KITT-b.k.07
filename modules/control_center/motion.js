@@ -114,6 +114,11 @@ window.addEventListener("array-observations", event => {
     const xy = last.slice(1), previous = points.at(-2);
     if (!motion || performance.now()-observationTime > 1200 || last[0] < latestArray?.[0])
         motion = freshPose(xy);
+    // The array gives the travel direction. The keys tell if the car reverses.
+    const active=new Set(Array.from(keys,k=>directions[k]));
+    const throttle=Number(active.has("forward"))-Number(active.has("reverse"));
+    if (throttle) motion.direction = throttle < 0 ? -1 : 1;
+    const backward = motion.direction < 0;
     const dt = previous && last[0]-previous[0];
     // console.log(previous, last, dt);
     if (dt > 0) {
@@ -121,8 +126,10 @@ window.addEventListener("array-observations", event => {
         const distance=Math.hypot(dx,dy);
         // console.log(dx, dy, distance);
         // console.log(dx, dy, distance, dt);
-        motion.speed = .65*motion.speed + .35*Math.min(2,distance/(100*dt));
-        if (distance > 1) motion.heading = Math.atan2(dy,dx);
+        // The body heading stays forward. A negative speed drives backwards.
+        const speed=(backward ? -distance : distance)/(100*dt);
+        motion.speed = .65*motion.speed + .35*Math.max(-2,Math.min(2,speed));
+        if (distance > 1) motion.heading = Math.atan2(dy,dx) + (backward ? Math.PI : 0);
     }
     // Raw fix for comparison
     // motion.xy = xy.slice();
@@ -143,7 +150,8 @@ function renderMotion(result) {
     get("current").textContent = formatXY(now);
     get("predicted").textContent = formatXY(future)+" (+"+get("horizon").value+" s)";
     if (measured) get("measured").textContent = formatXY(measured)+" · "+((performance.now()-observationTime)/1000).toFixed(1)+" s ago";
-    get("velocity").textContent = "Speed "+(100*motion.speed).toFixed(1)+" cm/s · acceleration "+
+    get("velocity").textContent = (motion.speed<0 ? "Reverse speed " : "Speed ")+
+        (100*Math.abs(motion.speed)).toFixed(1)+" cm/s · acceleration "+
         (100*result.acceleration).toFixed(1)+" cm/s²";
     const marks=get("motion-marks");
     marks.replaceChildren();
@@ -153,9 +161,9 @@ function renderMotion(result) {
         marks.append(svg("circle", {cx:px, cy:size-py, r:2.8, fill:"#c62828"}));
     }
     get("forecast-line").setAttribute("points",path.map(([px,py]) => px+","+(size-py)).join(" "));
-    const degrees=motion.heading*180/Math.PI + (motion.direction<0 ? 180 : 0);
-    // console.log(motion.direction, degrees);
-    // console.log(motion.heading, motion.direction, degrees);
+    // Heading is the body direction. Negative speed reverses along that heading.
+    const degrees=motion.heading*180/Math.PI;
+    // console.log(motion.heading, motion.speed, degrees);
     get("car").style.display="";
     get("car").removeAttribute("hidden");
     get("car").setAttribute("transform",`translate(${now[0]} ${size-now[1]}) rotate(${-degrees})`);

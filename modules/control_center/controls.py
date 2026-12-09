@@ -157,8 +157,8 @@ class Controls:
         # print(throttle, steer, self.generation)
         self.timer.daemon = True
         self.timer.start()
-        self.car.set_angle(150 + 25 * steer)
-        self.car.set_speed(150 + 8 * throttle)
+        self.car.set_angle(150 + 50 * steer)
+        self.car.set_speed(150 + 15 * throttle)
 
     def manual_beacon(self, hz=None):
         if self.worker and self.worker.is_alive():

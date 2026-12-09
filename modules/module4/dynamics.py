@@ -18,15 +18,19 @@ class KittDynamics:
         self.velocity = 0.0  # initial velocity in m/s
         self.orientation = 0.0  # initial orientation in radians
         self.time = 0.0  # start time in seconds
-        self.active_motor = False   # What the car is actually doing right now
-        self.target_motor = False   # Latest command sent
+        self.active_motor = 0       # Effective command: -1 reverse, 0 coast, 1 forward
+        self.target_motor = 0       # Latest command sent
         self.switch_time = 0.0      # Time when the new command takes effect
 
     def update(self, motor_on, turn_radius, dt):
+        # Accept a bool for compatibility and -1, 0, 1 for reverse, coast, forward.
+        command = int(motor_on)
+        if command not in (-1, 0, 1):
+            raise ValueError("Motor command must be -1, 0, or 1.")
         # If command changed, schedule when it will take effect
-        if motor_on != self.target_motor:
-            self.target_motor = motor_on
-            if motor_on:
+        if command != self.target_motor:
+            self.target_motor = command
+            if command:
                 self.switch_time = self.time + self.t_delay_start
             else:
                 self.switch_time = self.time + self.t_delay_stop
@@ -35,8 +39,8 @@ class KittDynamics:
         if self.time >= self.switch_time - 1e-9:
             self.active_motor = self.target_motor
 
-        # Determine the motor force
-        F_motor = self.motor_force if self.active_motor else 0.0
+        # A negative command drives the motor in reverse.
+        F_motor = self.motor_force * self.active_motor
 
         # Update the car's state
         self.velocity = self.update_velocity(self.velocity, F_motor, self.mass, self.friction_coefficient, dt, rolling_friction=self.rolling_friction)
@@ -56,13 +60,18 @@ class KittDynamics:
 
     @staticmethod
     def update_velocity(velocity, F_motor, mass, friction_coefficient, dt, rolling_friction=0.0):
-        acceleration = (F_motor - friction_coefficient * velocity - rolling_friction) / mass
-        velocity += acceleration * dt
+        # Friction opposes the current motion, also when the car reverses.
+        friction = -friction_coefficient * velocity
+        if velocity:
+            friction -= rolling_friction * np.sign(velocity)
+        acceleration = (F_motor + friction) / mass
+        new_velocity = velocity + acceleration * dt
 
-        # Don't let rolling friction make the car roll backwards
-        if velocity < 0.0:
-            velocity = 0.0
-        return velocity
+        # Without motor force, friction must not push the car backwards.
+        if F_motor == 0.0 and velocity * new_velocity < 0.0:
+            new_velocity = 0.0
+        # Keep the state a plain float so the server can send JSON.
+        return float(new_velocity)
 
     @staticmethod
     def update_orientation(orientation, velocity, turn_radius, dt):
