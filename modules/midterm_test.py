@@ -1,0 +1,111 @@
+import time
+import numpy as np
+import sounddevice as sd
+
+from modules.module1.kitt import KITT
+from modules.module2.recording import load_reference_signal
+from modules.module3.localization import LocalizationCh2ParabolicFastGrid
+from modules.module4.dynamics import KITT_Dynamics
+
+# 1. Instellingen (pas com_port, mydevice en BEACON_CODE aan naar jullie waarden)
+T_drive = 1.5           # Hoe lang KITT rijdt (bijv. 1.5 s van de TA)
+total_duration = 5.0    # Totale meettijd incl. uitrollen (s)
+chunk_duration = 1.0    # Elke 1.0 s audio-locatie bepalen
+
+com_port = 'COM3'       # <-- COM-poort van KITT
+mydevice = 1            # <-- Index van Scarlett 18i20 (check sounddevice.query_devices())
+
+# Baken-instellingen (zelfde als in modules/manager/manager.py)
+BEACON_CARRIER_FREQ = 10000
+BEACON_BIT_FREQ = 5000
+BEACON_REP_COUNT = 2500
+BEACON_CODE = 0x00000000  # <-- Vul hier jullie 32-bit BEACON_CODE uit manager.py in!
+
+Fs, refsignal = load_reference_signal(BEACON_BIT_FREQ, BEACON_REP_COUNT)
+reprate = BEACON_BIT_FREQ / BEACON_REP_COUNT  # = 2 pulsen/seconde
+N_samples = int(chunk_duration * Fs)
+
+# Gebruik jullie snelle Localization-klasse met hoogte 27 cm (uit calibrate_mics.py)
+localization = LocalizationCh2ParabolicFastGrid(
+    refsignal, Fs, BEACON_BIT_FREQ, BEACON_REP_COUNT, reprate, source_height=27
+)
+
+# Gekalibreerd Module 4 model
+car = KITT_Dynamics(
+    mass=5.6,
+    wheelbase=0.335,
+    friction_coefficient=4.7,
+    motor_force=9.0,
+    rolling_friction=1.7,
+    t_delay_start=0.50,
+    t_delay_stop=0.35
+)
+
+# 2. Verbind met KITT en stel het baken in
+kitt = KITT(com_port, BEACON_CARRIER_FREQ, BEACON_BIT_FREQ, BEACON_REP_COUNT, BEACON_CODE)
+kitt.configure_beacon()
+kitt.start_beacon()
+
+locations = []
+stopped = False
+
+try:
+    print("Start met rijden en lokaliseren...")
+    start_time = time.time()
+    kitt.set_speed(165)
+
+    rec_start_time = 0.0
+    recording = sd.rec(N_samples, samplerate=Fs, channels=5, device=mydevice, blocking=False)
+
+    while True:
+        elapsed = time.time() - start_time
+
+        # Update Module 4 model in stapjes van 0.01 s tot nu
+        while car.time < elapsed:
+            motor_on = (car.time < T_drive)
+            car.update(motor_on, turn_radius=0, dt=0.01)
+
+        # Zet motor op neutraal na T_drive seconden
+        if not stopped and elapsed >= T_drive:
+            kitt.stop()
+            stopped = True
+            print(f"[t = {elapsed:.2f} s] M150 gestuurd (uitrollen)")
+
+        # Zodra 1.0 s audio klaar is -> locatie bepalen en volgende opname starten
+        if not sd.get_stream().active:
+            sd.wait()
+            x_audio, y_audio = localization.locate(recording)
+            t_loc = rec_start_time + chunk_duration
+            x_model_cm = car.position[0] * 100.0
+
+            locations.append((t_loc, x_audio, y_audio, x_model_cm))
+            print(f"[t = {t_loc:.2f} s] Audio: ({x_audio:.1f}, {y_audio:.1f}) cm | "
+                  f"Model afstand: {x_model_cm:.1f} cm")
+
+            if elapsed < total_duration:
+                rec_start_time = time.time() - start_time
+                recording = sd.rec(N_samples, samplerate=Fs, channels=5, device=mydevice, blocking=False)
+            else:
+                break
+            
+        time.sleep(0.01)
+
+finally:
+    # Altijd netjes stoppen, baken uit en verbinding sluiten
+    kitt.stop()
+    kitt.stop_beacon()
+    kitt.close()
+
+# 3. Resultaat printen voor de TA
+if len(locations) >= 2:
+    x0, y0 = locations[0][1], locations[0][2]
+    x_end, y_end = locations[-1][1], locations[-1][2]
+    audio_distance = np.sqrt((x_end - x0)**2 + (y_end - y0)**2)
+    model_distance = car.position[0] * 100.0
+
+    print("\n=== Resultaat Midterm Test ===")
+    print(f"Startpositie (audio):    ({x0:.1f}, {y0:.1f}) cm")
+    print(f"Eindpositie (audio):     ({x_end:.1f}, {y_end:.1f}) cm")
+    print(f"Afstand volgens audio:   {audio_distance:.1f} cm")
+    print(f"Afstand volgens model:   {model_distance:.1f} cm")
+    print(f"Verschil:                {abs(audio_distance - model_distance):.1f} cm")

@@ -1,8 +1,12 @@
 import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+#from KITT_Simulator.serial_simulator import Serial
+import time
 
 
-class KittDynamics:
-    def __init__(self, mass, wheelbase, friction_coefficient, motor_force, rolling_friction=0.0,
+class KITT_Dynamics:
+    def __init__(self, mass, wheelbase, friction_coefficient, motor_force, rolling_friction,
                  t_delay_start=0.45, t_delay_stop=0.40):
         # Physical properties of the car
         self.mass = mass
@@ -39,7 +43,7 @@ class KittDynamics:
         F_motor = self.motor_force if self.active_motor else 0.0
 
         # Update the car's state
-        self.velocity = self.update_velocity(self.velocity, F_motor, self.mass, self.friction_coefficient, dt, rolling_friction=self.rolling_friction)
+        self.velocity = self.update_velocity(self.velocity, F_motor, self.mass, self.friction_coefficient, self.rolling_friction, dt)
         self.orientation = self.update_orientation(self.orientation, self.velocity, turn_radius, dt)
         self.position = self.update_position(self.position, self.velocity, self.orientation, dt)
 
@@ -55,7 +59,7 @@ class KittDynamics:
         }
 
     @staticmethod
-    def update_velocity(velocity, F_motor, mass, friction_coefficient, dt, rolling_friction=0.0):
+    def update_velocity(velocity, F_motor, mass, friction_coefficient, rolling_friction, dt):
         acceleration = (F_motor - friction_coefficient * velocity - rolling_friction) / mass
         velocity += acceleration * dt
 
@@ -66,10 +70,7 @@ class KittDynamics:
 
     @staticmethod
     def update_orientation(orientation, velocity, turn_radius, dt):
-        # An infinite radius represents straight driving, so the heading stays the same
-        # during this step.
         if turn_radius != 0 and not np.isinf(turn_radius):
-            # A tighter turn changes the heading faster at the same speed.
             omega = velocity / turn_radius
             delta_theta = omega * dt
             orientation += delta_theta
