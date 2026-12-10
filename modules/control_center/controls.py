@@ -18,6 +18,22 @@ from ..module3.grid import travel_samples
 from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
 
 
+def wav_data(samples, rate, preview=False):
+    audio = BytesIO()
+    if preview:
+        # A quarter-speed mono copy makes the 15 kHz pulse easier to hear.
+        samples = samples - samples.mean()
+        peak = np.max(np.abs(samples))
+        if peak:
+            samples = samples * (.8 / peak)
+        samples = np.rint(samples * 32767).astype(np.int16)
+        rate //= 4
+    else:
+        samples = samples.astype(np.float32)
+    wavfile.write(audio, rate, samples)
+    return base64.b64encode(audio.getvalue()).decode()
+
+
 class Controls:
     def __init__(self, track):
         self.track = track
@@ -238,23 +254,25 @@ class Controls:
                               distance=max(1, int(self.rate / (block*hz)*.7)))
         peaks = peaks - 1
         # print(peaks, block)
-        period = round(self.rate / hz)
         if not len(peaks):
             raise ValueError("No reference pulse detected.")
-        center = peaks[len(peaks)//2]*block
-        start = min(max(0, center-period//2), len(signal)-period)
-        max_start = (len(signal)-period)*1000/self.rate
-        # print(center, start, max_start)
+        # Start with the middle pulse plus a little silence on each side.
+        first = last = peaks[len(peaks)//2]
+        threshold = levels[first] * .1
+        while first > 0 and levels[first-1] > threshold:
+            first -= 1
+        while last+1 < len(levels) and levels[last+1] > threshold:
+            last += 1
+        start = max(0, (first-2)*block)
+        end = min(len(signal), (last+3)*block)
+        total_ms = len(signal)*1000/self.rate
         if data.get("start_ms") is not None:
-            ms = float(data["start_ms"])
-            if not 0 <= ms <= max_start:
-                raise ValueError(f"Choose a start between 0 and {max_start:.2f} ms.")
-
-            # UI milliseconds -> WAV sample index
-            start = round(ms*self.rate/1000)
-        # print(channel, start, period)
-        clip = signal[start:start+period]
-        # print(start, period, clip.shape)
+            start = round(float(data["start_ms"])*self.rate/1000)
+        if data.get("end_ms") is not None:
+            end = round(float(data["end_ms"])*self.rate/1000)
+        if not (0 <= start and start+block <= end <= len(signal)):
+            raise ValueError(f"Choose a trim of at least 1 ms within the {total_ms:.2f} ms recording.")
+        clip = signal[start:end]
         spectrum = np.abs(np.fft.rfft((clip-clip.mean()) * np.hanning(len(clip))))
         # Skip DC -> add 1 to bin index -> Hz
         dominant = float(np.argmax(spectrum[1:])+1) * self.rate / len(clip)
@@ -263,10 +281,10 @@ class Controls:
         intervals = np.diff(peaks)*block/self.rate
         measured = None if not len(intervals) else round(1/np.median(intervals), 2)
         # print(intervals, measured)
-        audio = BytesIO()
-        wavfile.write(audio, self.rate, clip.astype(np.float32))
-        return {"wav": base64.b64encode(audio.getvalue()).decode(), "rate": self.rate,
-                "capture_id": capture_id, "start_ms": start*1000/self.rate, "max_ms": max_start,
+        # print(start, end, len(clip), dominant)
+        return {"wav": wav_data(clip, self.rate), "preview": wav_data(clip, self.rate, preview=True),
+                "capture_id": capture_id, "start_ms": start*1000/self.rate,
+                "end_ms": end*1000/self.rate, "total_ms": total_ms,
                 "dominant_hz": round(dominant), "pulse_hz": measured, "channel": channel+1}
     def capture(self, data, real):
         if real:
@@ -284,9 +302,9 @@ class Controls:
             # print(count, hz, samples.shape)
         if data["action"] == "measure":
             return {"delays": measure_pulses(samples, self.finder, two_pulses=True).tolist()}
-        audio = BytesIO()
-        wavfile.write(audio, self.rate, samples.astype(np.float32))
-        return {"wav": base64.b64encode(audio.getvalue()).decode(), "seconds": len(samples)/self.rate}
+        mic = np.argmax(np.max(np.abs(samples), axis=0))
+        return {"wav": wav_data(samples, self.rate), "seconds": len(samples)/self.rate,
+                "preview": wav_data(samples[:, mic], self.rate, preview=True), "channel": int(mic)+1}
 
     def command(self, data):
         action = data["action"]

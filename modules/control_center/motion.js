@@ -50,30 +50,36 @@ get("stop-beacon").onclick = () => run("Stopping beacon…", async () => {
 });
 
 let referenceId = null;
-async function selectReference(reuse) {
+async function selectReference(reuse, auto=false) {
     const channel = Number(get("ref-mic").value) || null;
-    const input = get("ref-start");
-    if (input.validity.badInput || input.valueAsNumber < 0) throw new Error("Enter a positive start time or leave it blank for automatic selection.");
-    const selection = {channel, start_ms:input.value === "" ? null : input.valueAsNumber};
-    // console.log(channel, selection.start_ms, reuse);
-
-    // New mic or clip start? Reuse the recording.
+    const start = get("ref-start"), end = get("ref-end");
+    if (reuse && !auto && (!start.validity.valid || !end.validity.valid))
+        throw new Error("Enter start and end times inside the recording.");
+    const selection = {channel};
+    if (reuse && !auto) {
+        selection.start_ms = start.valueAsNumber;
+        selection.end_ms = end.valueAsNumber;
+    }
+    // Both trim controls use the same recording.
     const result = reuse
         ? await command("reference-clip",{capture_id:referenceId,...selection})
         : await command("reference",{...beaconSettings(true),xy:[x,y],...selection});
     referenceId=result.capture_id;
-    get("ref-apply").disabled=false;
-    const bytes=Uint8Array.from(atob(result.wav), c=>c.charCodeAt(0));
-    // console.log(channel, bytes.length);
-    download("ref-download",new Blob([bytes],{type:"audio/wav"}),"reference-"+mode.value+"-mic"+result.channel+"-"+Date.now()+".wav");
+    get("ref-apply").disabled=get("ref-auto").disabled=false;
+    start.max=end.max=result.total_ms;
+    start.value=result.start_ms;
+    end.value=result.end_ms;
+    playPreview("ref", result.preview);
+    download("ref-download",audioBlob(result.wav),"reference-"+mode.value+"-mic"+result.channel+"-"+Date.now()+".wav");
     const rate=result.pulse_hz === null ? "Pulse rate unavailable" : result.pulse_hz+" pulses/s";
-    get("ref-result").textContent = "Mic "+result.channel+" · start "+result.start_ms.toFixed(2)+" ms · "+rate+
-        " · spectral peak "+result.dominant_hz+" Hz · latest possible start "+result.max_ms.toFixed(2)+" ms";
+    get("ref-result").textContent = "Mic "+result.channel+" · "+rate+" · spectral peak "+
+        result.dominant_hz+" Hz · recording "+result.total_ms.toFixed(1)+" ms";
     feedback("Reference clip ready.");
 }
 
 get("reference").onclick = () => run("Capturing a test reference…",()=>selectReference(false));
 get("ref-apply").onclick = () => run("Updating the reference clip…",()=>selectReference(true));
+get("ref-auto").onclick = () => run("Finding the pulse…",()=>selectReference(true,true));
 function clearMotion() {
     revision++;
     const changedVehicle = selectedVehicle !== mode.value;
@@ -87,7 +93,9 @@ function clearMotion() {
     get("forecast-line").removeAttribute("points");
     get("emit").hidden = get("count-label").hidden = selectedVehicle !== "sim";
     if (changedVehicle) {
-        referenceId=null; get("ref-apply").disabled=true;
+        referenceId=null; get("ref-apply").disabled=get("ref-auto").disabled=true;
+        get("ref-start").value=get("ref-end").value="";
+        clearPreview("ref");
         get("ref-result").textContent="";
         get("ref-download").hidden=true;
         get("pulse-progress").textContent = selectedVehicle === "real" ? "Beacon idle." : "";

@@ -139,6 +139,7 @@ mode.onchange = () => run("Switching vehicle…", async () => {
     }
     clearMeasurements();
     get("download").hidden = true;
+    clearPreview("record");
     get("hardware").hidden = mode.value !== "real";
     if (mode.value === "real") {
         get("pose").textContent = "Real car · position available from the live array";
@@ -189,12 +190,32 @@ function download(id, blob, name) {
     link.hidden = false;
 }
 
+function audioBlob(encoded) {
+    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    return new Blob([bytes], {type:"audio/wav"});
+}
+
+function clearPreview(id) {
+    const player = get(id+"-player");
+    if (player.hasAttribute("src")) {
+        URL.revokeObjectURL(player.src);
+        player.removeAttribute("src");
+        player.load();
+    }
+    get(id+"-listen").hidden = true;
+}
+
+function playPreview(id, encoded) {
+    clearPreview(id);
+    get(id+"-player").src = URL.createObjectURL(audioBlob(encoded));
+    get(id+"-listen").hidden = false;
+}
+
 get("record").onclick = () => run("Capturing five channels…", async () => {
     const result = await command("record", {xy:[x,y], ...beaconSettings()});
-    // base64 -> raw bytes -> WAV download
-    const bytes = Uint8Array.from(atob(result.wav), c => c.charCodeAt(0));
-    // console.log(bytes.length, result.seconds);
-    download("download", new Blob([bytes], {type:"audio/wav"}), "kitt-"+mode.value+"-"+Date.now()+".wav");
+    download("download", audioBlob(result.wav), "kitt-"+mode.value+"-"+Date.now()+".wav");
+    get("record-preview-label").textContent = "Mic "+result.channel+" at quarter speed";
+    playPreview("record", result.preview);
     feedback(result.seconds+" s recorded · five channels · WAV ready.");
     if (mode.value === "real") { trackingHardware = false; trackingRun++; }
 });
