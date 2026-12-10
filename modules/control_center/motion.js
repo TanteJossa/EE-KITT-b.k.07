@@ -1,6 +1,7 @@
 const freshPose = xy => ({xy, heading:Math.PI/2, speed:0, direction:1, active:false, target:false, delay:0});
 let motion = freshPose([x,y]);
-let correction = [0,0], targetCorrection = [0,0];
+let simOffset = [0,0];
+let lateralError = [0,0];
 let measured = null, observationTime = null, latestArray = null;
 let revision = 0, lastTick = performance.now(), simTime = 0;
 let pulseTotal, pulseRate, emitted, nextPulse;
@@ -105,13 +106,14 @@ function clearMotion() {
     motion = selectedVehicle === "sim" ? freshPose([x,y]) : null;
     // console.log(changedVehicle, selectedVehicle);
     measured = observationTime = latestArray = null;
-    correction = [0,0]; targetCorrection = [0,0];
+    simOffset = [0,0];
+    lateralError = [0,0];
     lastTick = performance.now();
     get("motion-marks").replaceChildren();
     get("forecast-line").removeAttribute("points");
+    get("car").style.display = motion ? "" : "none";
     if (changedVehicle) {
         clearTimeout(beaconDone);
-        get("car").style.display = motion ? "" : "none";
         referenceId=null; get("ref-apply").disabled=get("ref-auto").disabled=true;
         get("ref-start").value=get("ref-end").value="";
         clearPreview("ref");
@@ -130,46 +132,57 @@ function clearMotion() {
 
 window.addEventListener("car-placed",clearMotion);
 mode.addEventListener("change",clearMotion);
+
+const leftOf = heading => [-Math.sin(heading), Math.cos(heading)];
+const boundPosition = value => Math.max(0, Math.min(size, value));
+
+function measurePosition(xy) {
+    measured = xy;
+    observationTime = performance.now();
+    // Keep only the error across the car. Throttle and steering set speed and heading.
+    const side = leftOf(motion.heading);
+    const [x,y] = motion.xy.map((n,i) => boundPosition(n+simOffset[i]));
+    const distance = (xy[0]-x)*side[0] + (xy[1]-y)*side[1];
+    lateralError = side.map(n => n*distance);
+}
+
 window.addEventListener("array-observations", event => {
     if (mode.value !== "real") return;
-    const points = event.detail;
-    const last = points.at(-1);
-    // console.log(points.length, last);
+    const last = event.detail.at(-1);
     if (!last || (latestArray && last[0] === latestArray[0])) return;
-    // Fix = [seconds, x cm, y cm]. Time gap -> speed.
-    const xy = last.slice(1), previous = points.at(-2);
-    if (!motion || performance.now()-observationTime > 1200 || last[0] < latestArray?.[0])
-        motion = freshPose(xy);
-    // The array gives the travel direction. The keys tell if the car reverses.
-    const active=new Set(Array.from(keys,k=>directions[k]));
-    const throttle=Number(active.has("forward"))-Number(active.has("reverse"));
-    if (throttle) motion.direction = throttle < 0 ? -1 : 1;
-    const backward = motion.direction < 0;
-    const dt = previous && last[0]-previous[0];
-    // console.log(previous, last, dt);
-    if (dt > 0) {
-        const dx=xy[0]-previous[1], dy=xy[1]-previous[2];
-        const distance=Math.hypot(dx,dy);
-        // console.log(dx, dy, distance);
-        // console.log(dx, dy, distance, dt);
-        // The body heading stays forward. A negative speed drives backwards.
-        const speed=(backward ? -distance : distance)/(100*dt);
-        motion.speed = .65*motion.speed + .35*Math.max(-2,Math.min(2,speed));
-        if (distance > 1) motion.heading = Math.atan2(dy,dx) + (backward ? Math.PI : 0);
-    }
-    // Raw fix for comparison
-    // motion.xy = xy.slice();
-    motion.xy = motion.xy.map((n,i) => n + .4*(xy[i]-n));
-    // console.log(xy, motion.xy);
-    measured=xy; latestArray=last; observationTime=performance.now();
-    revision++;
+    const xy = last.slice(1);
+    if (!motion) motion = freshPose(xy);
+    latestArray = last;
+    measurePosition(xy);
 });
+
+function driftSideways(result, dt, sim) {
+    const side = leftOf(result.state.heading);
+    const distance = lateralError[0]*side[0] + lateralError[1]*side[1];
+    // Ease toward the fix, with at most 25 cm of sideways travel per second.
+    const limit = 25*dt;
+    const step = Math.max(-limit, Math.min(limit, distance*(1-Math.exp(-dt/.75))));
+    const xy = result.state.xy;
+    const center = xy.map((n,i) => boundPosition(n+simOffset[i]));
+    // At an edge shorten the whole sideways step so it stays perpendicular.
+    const shift = side.map(n => n*step);
+    const fraction = Math.min(1, ...shift.map((n,i) => {
+        if (n > 1e-8) return (size-center[i])/n;
+        if (n < -1e-8) return -center[i]/n;
+        return 1;
+    }));
+    const moved = shift.map(n => n*fraction);
+    lateralError = lateralError.map((n,i) => n-moved[i]);
+    const offset = center.map((n,i) => n+moved[i]-xy[i]);
+    result.path = result.path.map(point => point.map((n,i) => boundPosition(n+offset[i])));
+    // Leave the simulator's true position available for generating audio.
+    if (sim) simOffset = offset;
+    else result.state.xy = result.path[0];
+}
 
 const formatXY = xy => "x "+xy[0].toFixed(1)+" · y "+xy[1].toFixed(1);
 function renderMotion(result) {
-    const bounded = (n,i) => Math.max(0,Math.min(size,n+correction[i]));
-    const path = result.path.map(p => p.map(bounded));
-    // console.log(correction, path);
+    const path = result.path;
     const now = path[0], future = path.at(-1);
     // console.log(now, future);
     // console.log(measured, now, future);
@@ -193,7 +206,9 @@ function renderMotion(result) {
     get("car").style.display="";
     get("car").removeAttribute("hidden");
     get("car").setAttribute("transform",`translate(${now[0]} ${size-now[1]}) rotate(${-degrees})`);
-    get("pose").textContent = (mode.value==="sim" ? "Simulator" : "Microphone array")+" · "+formatXY(now)+" cm";
+    const source = mode.value==="sim" ? "Simulator" :
+        performance.now()-observationTime > 1200 ? "Model only · last fix is stale" : "Motion model";
+    get("pose").textContent = source+" · "+formatXY(now)+" cm";
 }
 
 async function tick() {
@@ -206,16 +221,6 @@ async function tick() {
         lastTick = now;
         if (!motion || document.hidden) return;
         const sim = mode.value === "sim";
-        if (!sim && now-observationTime > 1200) {
-            get("current").textContent=get("predicted").textContent="Waiting for fresh measurement";
-            get("measured").textContent=formatXY(measured)+" · "+((now-observationTime)/1000).toFixed(1)+" s ago";
-            get("velocity").textContent="—";
-            get("forecast-line").removeAttribute("points");
-            get("motion-marks").replaceChildren(svg("circle",{cx:measured[0],cy:size-measured[1],r:12,fill:"none",stroke:"#713c91"}));
-            get("car").style.display="none";
-            get("pose").textContent="Array measurement is stale.";
-            return;
-        }
         const active=new Set(Array.from(keys,k=>directions[k]));
         const throttle=Number(active.has("forward"))-Number(active.has("reverse"));
         const steer=Number(active.has("left"))-Number(active.has("right"));
@@ -238,18 +243,15 @@ async function tick() {
                 simTime+=step;
                 [x,y]=motion.xy;
                 if (sample) {
-                    measured=result.measurement;
-                    observationTime=performance.now();
-                    // Mic fix minus model -> offset to smooth out.
-                    targetCorrection=measured.map((n,i)=>n-motion.xy[i]);
+                    measurePosition(result.measurement);
                     emitted++;
                     // console.log(emitted, simTime, pulseRate);
                     nextPulse += 1 / pulseRate;
                     showPulseCount();
                 }
-                correction=correction.map((n,i)=>n+(1-Math.exp(-step/.3))*(targetCorrection[i]-n));
-                // console.log(correction, targetCorrection);
             }
+            const freshFix = measured && performance.now()-observationTime <= 1200;
+            driftSideways(result, freshFix ? step : 0, sim);
             renderMotion(result);
             remaining-=step;
         }

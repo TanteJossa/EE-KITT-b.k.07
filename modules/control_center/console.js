@@ -106,6 +106,7 @@ async function disconnect() {
     get("pulse-progress").textContent = "Beacon stopped.";
     trackingRun++;
     plotPoints([]);
+    if (mode.value === "real") clearMotion();
 }
 
 get("connect").onclick = () => run("Updating connection…", async () => {
