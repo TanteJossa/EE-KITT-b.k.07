@@ -110,6 +110,7 @@ function clearMotion() {
     lateralError = [0,0];
     lastTick = performance.now();
     get("motion-marks").replaceChildren();
+    get("raw-fix").setAttribute("visibility","hidden");
     get("forecast-line").removeAttribute("points");
     get("car").style.display = motion ? "" : "none";
     if (changedVehicle) {
@@ -139,6 +140,11 @@ const boundPosition = value => Math.max(0, Math.min(size, value));
 function measurePosition(xy) {
     measured = xy;
     observationTime = performance.now();
+    const marker = get("raw-fix");
+    marker.setAttribute("cx", xy[0]);
+    marker.setAttribute("cy", size-xy[1]);
+    marker.setAttribute("visibility", "visible");
+    get("measured").textContent = formatXY(xy);
     // Keep only the error across the car. Throttle and steering set speed and heading.
     const side = leftOf(motion.heading);
     const [x,y] = motion.xy.map((n,i) => boundPosition(n+simOffset[i]));
@@ -189,12 +195,11 @@ function renderMotion(result) {
     get("current").textContent = formatXY(now);
     get("predicted").textContent = formatXY(future)+" (+"+get("horizon").value+" s)";
     if (measured) get("measured").textContent = formatXY(measured)+" · "+((performance.now()-observationTime)/1000).toFixed(1)+" s ago";
-    get("velocity").textContent = (motion.speed<0 ? "Reverse speed " : "Speed ")+
+    get("velocity").textContent = (motion.speed<0 ? "Model reverse speed " : "Model speed ")+
         (100*Math.abs(motion.speed)).toFixed(1)+" cm/s · acceleration "+
         (100*result.acceleration).toFixed(1)+" cm/s²";
     const marks=get("motion-marks");
     marks.replaceChildren();
-    if (measured) marks.append(svg("circle",{cx:measured[0],cy:size-measured[1],r:12,fill:"none",stroke:"#713c91","stroke-width":2}));
     // One prediction dot every horizon/8.
     for (const [px, py] of path.slice(1)) {
         marks.append(svg("circle", {cx:px, cy:size-py, r:2.8, fill:"#c62828"}));

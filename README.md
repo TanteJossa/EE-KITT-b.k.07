@@ -17,8 +17,10 @@ Open [localhost:5555](http://localhost:5555) in Chrome. Press Ctrl+C in the term
 ## Try it out
 
 - **Drive** — Leave it on **Simulated car**. Click the field, then use the arrow
-  keys or WASD. You can also drag the car to a different spot. The position
-  panel shows the last measured fix, the current estimate and the prediction.
+  keys or WASD. You can also drag the car to a different spot. The purple ring
+  shows the latest raw fix. The green car uses model speed and steering, and
+  drifts sideways toward the fix. For the real car, the first fix places the
+  model facing up the field (+Y). It keeps using the model between pulses.
 - **Beacon** — Set the pulse rate and count for **Run burst**, or choose
   **Run continuously**. **Record test reference** opens a quarter-speed
   preview. Pick a mic, adjust the start and end in milliseconds, then click
