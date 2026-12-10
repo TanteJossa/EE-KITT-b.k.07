@@ -19,8 +19,12 @@ Open [localhost:5555](http://localhost:5555) in Chrome. Press Ctrl+C in the term
 - **Drive** — Leave it on **Simulated car**. Click the field, then use the arrow
   keys or WASD. You can also drag the car to a different spot. The position
   panel shows the last measured fix, the current estimate and the prediction.
-- **Record audio** — Set the pulse count and rate, then capture a WAV. Use
-  **Record test reference** to try a mic channel and pick a clip start.
+- **Beacon** — Set the pulse rate and count for **Run burst**, or choose
+  **Run continuously**. **Record test reference** opens a quarter-speed
+  preview. Pick a mic, adjust the start and end in milliseconds, then click
+  **Update clip**. **Auto trim** finds the pulse again.
+- **Record audio** — Capture a five-channel WAV and play a quarter-speed
+  preview of the strongest mic.
 - **Localization** — Replay the center recording or compare the preset mic
   positions with the Willem example. The example uses exaggerated offsets.
 - **Calibrate mics** — Capture pulses at four or more known car positions.
@@ -28,7 +32,9 @@ Open [localhost:5555](http://localhost:5555) in Chrome. Press Ctrl+C in the term
 
 For the real car, switch to **Real car**, use **Scan devices**, pick the car's
 COM port, and click **Connect**. You can send a serial command without selecting
-a mic. Select the five-channel input for real audio capture and tracking.
+a mic. Select a five-channel input before transmitting to localize the pulses
+automatically. You can drive from the field while recording and tracking.
+Real bursts use a timer because the beacon firmware accepts on and off commands.
 
 ## Where stuff is
 

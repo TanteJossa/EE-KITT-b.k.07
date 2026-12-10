@@ -76,6 +76,6 @@ def pulse_settings(data):
     count = data.get("count", 10)
     hz = data.get("hz", 5)
     # print(count, hz)
-    if type(count) is not int or not 1 <= count <= 100 or not 1 <= hz <= 10:
+    if type(count) is not int or not 1 <= count <= 100 or type(hz) not in (int, float) or not 1 <= hz <= 10:
         raise ValueError("Choose 1–100 pulses at 1–10 Hz.")
     return count, hz

@@ -5,6 +5,7 @@ let measured = null, observationTime = null, latestArray = null;
 let revision = 0, lastTick = performance.now(), simTime = 0;
 let pulseTotal, pulseRate, emitted, nextPulse;
 let selectedVehicle = mode.value;
+let beaconDone;
 
 function beaconSettings(single=false) {
     const count = single ? 1 : get("pulse-count").valueAsNumber, hz = get("pulse-hz").valueAsNumber;
@@ -15,14 +16,17 @@ function beaconSettings(single=false) {
     return {count,hz};
 }
 
-function beginBurst(continuous=false) {
-    try {
-        const {count,hz} = beaconSettings(continuous);
-        pulseTotal=continuous ? Infinity : count; pulseRate=hz; emitted=0; nextPulse=simTime;
-        // console.log(pulseTotal, nextPulse);
-        revision++;
-        showPulseCount();
-    } catch (error) { feedback(error.message); }
+function beginBurst({count,hz}, continuous=false) {
+    pulseTotal=continuous ? Infinity : count; pulseRate=hz; emitted=0; nextPulse=simTime;
+    revision++;
+    showPulseCount();
+}
+
+function captureBeacon(settings) {
+    if (mode.value !== "sim") return settings;
+    if (pulseTotal === Infinity) return {...settings,hz:pulseRate};
+    beginBurst(settings);
+    return settings;
 }
 
 function showPulseCount() {
@@ -30,24 +34,38 @@ function showPulseCount() {
         (emitted === pulseTotal ? " · complete" : "");
 }
 
-get("emit").onclick = () => beginBurst();
-get("continuous").onclick = () => {
-    if (mode.value === "sim") return beginBurst(true);
+function sendBeacon(continuous) {
     run("Starting beacon…", async () => {
-        const {hz} = await command("beacon-on",beaconSettings(true));
-        // console.log(hz, mode.value);
-        get("pulse-progress").textContent = "Transmitting continuously · "+hz.toFixed(2)+" Hz";
-        feedback("Beacon running.");
+        const settings = beaconSettings(continuous);
+        if (mode.value === "sim") {
+            beginBurst(settings, continuous);
+        } else {
+            const {hz} = await command(continuous ? "beacon-on" : "beacon-burst", settings);
+            clearTimeout(beaconDone);
+            get("pulse-progress").textContent = (continuous ? "Transmitting continuously" :
+                "Timed burst · "+settings.count+" pulses") + " · "+hz.toFixed(2)+" Hz";
+            if (!continuous) {
+                beaconDone = setTimeout(() => {
+                    get("pulse-progress").textContent = "Burst finished.";
+                }, 1000*(settings.count-.5)/hz);
+            }
+        }
+        feedback("Beacon started.");
     });
-};
+}
 
-get("stop-beacon").onclick = () => run("Stopping beacon…", async () => {
-    if (mode.value === "real") await command("beacon-off");
-    pulseTotal=emitted;
-    revision++;
-    get("pulse-progress").textContent = "Beacon stopped.";
-    feedback("Beacon stopped.");
-});
+get("emit").onclick = () => sendBeacon(false);
+get("continuous").onclick = () => sendBeacon(true);
+get("stop-beacon").onclick = async () => {
+    try {
+        if (mode.value === "real") await command("beacon-off");
+        clearTimeout(beaconDone);
+        pulseTotal=emitted;
+        revision++;
+        get("pulse-progress").textContent = "Beacon stopped.";
+        feedback("Beacon stopped.");
+    } catch (error) { feedback(error.message); }
+};
 
 let referenceId = null;
 async function selectReference(reuse, auto=false) {
@@ -63,7 +81,7 @@ async function selectReference(reuse, auto=false) {
     // Both trim controls use the same recording.
     const result = reuse
         ? await command("reference-clip",{capture_id:referenceId,...selection})
-        : await command("reference",{...beaconSettings(true),xy:[x,y],...selection});
+        : await command("reference",{...captureBeacon({...beaconSettings(true),count:4}),xy:[x,y],...selection});
     referenceId=result.capture_id;
     get("ref-apply").disabled=get("ref-auto").disabled=false;
     start.max=end.max=result.total_ms;
@@ -91,8 +109,9 @@ function clearMotion() {
     lastTick = performance.now();
     get("motion-marks").replaceChildren();
     get("forecast-line").removeAttribute("points");
-    get("emit").hidden = get("count-label").hidden = selectedVehicle !== "sim";
     if (changedVehicle) {
+        clearTimeout(beaconDone);
+        get("car").style.display = motion ? "" : "none";
         referenceId=null; get("ref-apply").disabled=get("ref-auto").disabled=true;
         get("ref-start").value=get("ref-end").value="";
         clearPreview("ref");
@@ -103,10 +122,9 @@ function clearMotion() {
     get("measured").textContent = "Waiting for pulse";
     get("current").textContent = get("predicted").textContent = "—";
     get("velocity").textContent = "—";
-    if (motion) {
+    if (motion && (pulseTotal === undefined || changedVehicle)) {
         simTime=0;
-        if (pulseTotal === undefined || changedVehicle) beginBurst();
-        else nextPulse=0;
+        beginBurst(beaconSettings());
     }
 }
 

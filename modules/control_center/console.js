@@ -2,7 +2,7 @@ const mode = get("mode");
 const feedback = text => { get("feedback").textContent = text; };
 // Open port -> this tab gets the drive token.
 let token = sessionStorage.getItem("kitt-control") || "";
-let positions = [], delays = [], trackingHardware = false;
+let positions = [], delays = [];
 let busy = false, sending = false, moving = false;
 let originalLayout, fittedGeometry;
 async function command(action, fields = {}) {
@@ -11,7 +11,8 @@ async function command(action, fields = {}) {
     // console.log(action, mode.value, input);
     const response = await fetch("/api/control", {
         method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({action, mode:mode.value, token, input:input ? Number(input) : null, ...fields})
+        body: JSON.stringify({action, mode:mode.value, token, input:input ? Number(input) : null,
+            geometry:fittedGeometry, ...fields})
     });
     const data = await response.json();
     // console.log(action, response.status);
@@ -25,7 +26,11 @@ function buttons() {
     // console.log(real, ready, busy);
     get("record").disabled = get("measure").disabled = busy || !ready;
     get("reference").disabled = busy || !ready;
-    get("continuous").disabled = get("stop-beacon").disabled = busy || (real && !token);
+    get("emit").disabled = get("continuous").disabled = busy || (real && !token);
+    get("stop-beacon").disabled = real && !token;
+    get("listen").hidden = !real;
+    get("listen").disabled = busy || !ready;
+    get("play").disabled = real && Boolean(token);
     get("fit").disabled = busy || positions.length < 4;
     get("connect").textContent = token ? "Disconnect" : "Connect";
     get("connect").disabled = busy || !(token || get("port").value);
@@ -35,14 +40,11 @@ function buttons() {
     mode.disabled = busy;
     get("clear").disabled = busy;
     get("reset").hidden = real;
-    get("car").style.display = real ? "none" : "";
 }
 
 async function run(message, operation) {
     if (busy) return;
     busy = true;
-    // console.log(busy, moving, sending);
-    keys.clear();
     buttons();
     feedback(message);
     try { await operation(); } catch (error) { feedback(error.message); }
@@ -100,8 +102,7 @@ async function disconnect() {
     get("serial-reply").textContent = "";
     token = "";
     sessionStorage.removeItem("kitt-control");
-    trackingHardware = false;
-    // console.log(mode.value, trackingHardware);
+    clearTimeout(beaconDone);
     get("pulse-progress").textContent = "Beacon stopped.";
     trackingRun++;
     plotPoints([]);
@@ -117,6 +118,7 @@ get("connect").onclick = () => run("Updating connection…", async () => {
         get("beacon-config").textContent = "Configured carrier "+result.carrier_hz+" Hz · bit rate "+result.bit_hz+" bit/s";
         token = result.token;
         sessionStorage.setItem("kitt-control", token);
+        liveTrack();
         get("serial-reply").textContent = result.firmware;
         feedback("KITT replied on "+get("port").value+".");
     }
@@ -159,7 +161,7 @@ for (const tab of document.querySelectorAll("[data-task]")) {
 }
 
 async function sendDrive() {
-    if (sending || mode.value !== "real" || !token || busy) return;
+    if (sending || mode.value !== "real" || !token) return;
     const active = new Set(Array.from(keys, k => directions[k]));
     const throttle = Number(active.has("forward"))-Number(active.has("reverse"));
     const steer = Number(active.has("left"))-Number(active.has("right"));
@@ -212,12 +214,11 @@ function playPreview(id, encoded) {
 }
 
 get("record").onclick = () => run("Capturing five channels…", async () => {
-    const result = await command("record", {xy:[x,y], ...beaconSettings()});
+    const result = await command("record", {xy:[x,y], ...captureBeacon(beaconSettings())});
     download("download", audioBlob(result.wav), "kitt-"+mode.value+"-"+Date.now()+".wav");
     get("record-preview-label").textContent = "Mic "+result.channel+" at quarter speed";
     playPreview("record", result.preview);
-    feedback(result.seconds+" s recorded · five channels · WAV ready.");
-    if (mode.value === "real") { trackingHardware = false; trackingRun++; }
+    feedback(result.seconds.toFixed(2)+" s recorded · five channels · WAV ready.");
 });
 
 get("measure").onclick = () => run("Measuring beacon pulses…", async () => {
@@ -225,9 +226,8 @@ get("measure").onclick = () => run("Measuring beacon pulses…", async () => {
     // console.log(xy, positions.length);
     if (!xy.every(n => n >= 0 && n <= size)) throw new Error("Enter X and Y between 0 and 460 cm.");
     if (positions.some(p => p[0] === xy[0] && p[1] === xy[1])) throw new Error("Choose a new position.");
-    const result = await command("measure", {xy});
     if (mode.value === "sim") { [x,y] = xy; drawCar(); }
-    else { trackingHardware = false; trackingRun++; }
+    const result = await command("measure", {xy, ...captureBeacon({...beaconSettings(true),count:2})});
     // Same index = same capture in positions and delays.
     // console.log(xy, result.delays);
     positions.push(xy);
@@ -252,26 +252,11 @@ get("fit").onclick = () => run("Fitting five microphone positions…", async () 
     feedback("Fit displayed on the map. RMS timing residuals (samples) · "+result.rms_samples.join(", "));
 });
 
-const hardwareTrack = document.createElement("button");
-hardwareTrack.textContent = "Track connected car";
-get("live").after(hardwareTrack);
-hardwareTrack.onclick = () => run("Updating live tracking…", async () => {
-    await command(trackingHardware ? "end-track" : "track", {geometry:fittedGeometry});
-    trackingHardware = !trackingHardware;
-    if (trackingHardware) liveTrack();
-    else { trackingRun++; get("tracking").textContent = "Tracking stopped."; }
-    feedback(trackingHardware ? "Live tracking started." : "Tracking stopped.");
+get("listen").onclick = () => run("Opening the microphones…", async () => {
+    await command("track");
+    liveTrack();
+    feedback("Listening for pulses.");
 });
-
-const updateTrackingControl = () => {
-    hardwareTrack.hidden = mode.value !== "real";
-    hardwareTrack.disabled = busy || !token || !get("input").value;
-    // console.log(trackingHardware, hardwareTrack.disabled);
-    hardwareTrack.textContent = trackingHardware ? "Stop tracking" : "Track connected car";
-};
-
-setInterval(updateTrackingControl, 200);
-updateTrackingControl();
 buttons();
 
 let gesture;
@@ -289,15 +274,15 @@ function pointAt(xy) {
 }
 
 field.addEventListener("pointerdown", event => {
-    if (busy || event.button !== 0 || !event.isPrimary) return;
+    if (event.button !== 0 || !event.isPrimary) return;
     const xy = boardPoint(event);
     field.focus();
-    if (!get("calibrate-panel").hidden) {
+    if (!get("calibrate-panel").hidden && !event.shiftKey) {
         [get("cx").value,get("cy").value] = xy;
         pointAt(xy);
         return;
     }
-    if (get("drive-panel").hidden || (mode.value === "real" && !token)) return;
+    if (mode.value === "real" && !token) return;
     // Catch release outside the board too, or steering sticks.
     field.setPointerCapture(event.pointerId);
     gesture = {id:event.pointerId, xy};

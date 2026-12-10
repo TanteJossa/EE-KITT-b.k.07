@@ -72,8 +72,9 @@ def send_pulse_and_record(
     return recording
 
 
-def record_pulses(kitt, device, samplerate=48000, channels=5):
-    """Yield one continuously recorded beacon period at a time."""
+def record_pulses(kitt, device, samplerate=48000, channels=5, *,
+                  transmit=True, ready=None, stop=None):
+    """Yield one recorded beacon period at a time, optionally just listening."""
     if samplerate <= 0 or channels <= 0:
         raise ValueError("Sample rate and channel count must be positive.")
     if kitt.BEACON_BIT_FREQUENCY <= 0 or kitt.BEACON_REPETITION_COUNT <= 0:
@@ -110,8 +111,11 @@ def record_pulses(kitt, device, samplerate=48000, channels=5):
             raise RuntimeError("Audio input stream failed to start.")
         try:
             capture_enabled.set()
-            kitt.start_beacon()
-            while True:
+            if transmit:
+                kitt.start_beacon()
+            if ready is not None:
+                ready.set()
+            while stop is None or not stop.is_set():
                 try:
                     yield pulse_queue.get(timeout=0.1)
                 except Empty:
@@ -120,4 +124,5 @@ def record_pulses(kitt, device, samplerate=48000, channels=5):
                             "Audio stream stopped; recording could not keep up."
                         )
         finally:
-            kitt.stop_beacon()
+            if transmit:
+                kitt.stop_beacon()
