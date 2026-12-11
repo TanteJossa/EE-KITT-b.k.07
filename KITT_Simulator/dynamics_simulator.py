@@ -18,6 +18,7 @@ class Dynamics:
         self.L = 1  # Length of the car in cm
         self.T = 1  # Track width in cm
 
+        # The motor command is a setting on the car. The lookup table gives us the force to simulate.
         self.F = {}
         self.b = 5
         self.R = {}

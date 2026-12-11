@@ -14,6 +14,7 @@ from modules.module3 import TestBench, localization
 
 if __name__ == "__main__":
 
+    # Run each version on the same recordings so their position errors can be compared.
     localizations = [
         localization.Localization,
         localization.LocalizationCh2,
@@ -36,8 +37,11 @@ if __name__ == "__main__":
     for i in range(len(record_x)):
         real_x = record_x[i]
         real_y = record_y[i]
+        # print(i, real_x, real_y)
         filenames.append(f"Recordings/record_x{real_x}_y{real_y}.wav")
 
+    # SciPy returns the sample rate separately from the waveform. The localizers need
+    # both to turn sample delays into distances.
     Fs, refsignal = wavfile.read("Recordings/refsignal.wav")
 
     recordings_with_true_positions = []

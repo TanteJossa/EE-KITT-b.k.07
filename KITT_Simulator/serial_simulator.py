@@ -31,6 +31,7 @@ class Serial:
         self.rtscts = rtscts
         self.update_freq = update_freq
 
+        # Keep each reply until the controller asks to read it, like a serial port would.
         self.send_buffer = []  # Buffer for storing commands to be sent
 
         self.state = SharedState(x, y, theta)

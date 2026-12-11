@@ -1,6 +1,11 @@
 import math
 import time
 import numpy as np
+
+if __package__:
+    from .array_geometry import MIC_POSITIONS
+else:
+    from array_geometry import MIC_POSITIONS
 from ipycanvas import Canvas, hold_canvas
 from shapely.geometry import Point, Polygon
 from ipywidgets import Image
@@ -15,7 +20,8 @@ class GUI:
         self.field_size = 480
         self.canvas_size = 2 * self.padding + self.field_size
 
-        self.mic_positions = np.array([[0, 0], [0, self.field_size], [self.field_size, self.field_size], [self.field_size, 0], [0, self.field_size / 2]])
+        # For this top view we only need the x and y columns of the mic layout.
+        self.mic_positions = MIC_POSITIONS[:, :2]
 
         # Create the main canvas where everything will be drawn
         self.canvas = Canvas(width=self.canvas_size, height=self.canvas_size)
@@ -107,6 +113,8 @@ class GUI:
 
     def check_collision(self):
         # Define the car polygon based on the current state
+        # Shapely checks the corners of the car against the field. Checking just the
+        # centre would miss a corner sticking out.
         car_polygon = Polygon([
             (self.state.x - self.car_width / 2, self.state.y - self.car_height / 2),
             (self.state.x + self.car_width / 2, self.state.y - self.car_height / 2),

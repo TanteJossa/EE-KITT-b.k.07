@@ -35,6 +35,7 @@ pulse_start = active[0] * frame_size
 pulse_end = (active[gaps[0]] + 1 if gaps.size else active[-1] + 1) * frame_size
 pulse = refSignal[pulse_start:pulse_end]
 period = Fs // 2
+# Leave enough silence after the pulse to make one full half-second beacon period.
 refSignal = np.pad(pulse, (0, period - len(pulse)))
 
 localization = LocalizationCh2ParabolicFastGridNoCutVectorRefine(refSignal, Fs, 5000, 2500, 2)

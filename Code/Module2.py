@@ -87,6 +87,7 @@ while time.time() - start_time < recording_duration:
     # Send the status command to get the distance readings
     port.write(b'Sd\n')
 
+    # Both sensor readings come in one reply. The 0x04 byte marks its end.
     status = port.read_until(b'\x04')
     text = status.decode('utf-8')
     lines = text.splitlines()

@@ -1,12 +1,13 @@
 from pathlib import Path
+import sys
 
 import numpy as np
 from scipy.io import wavfile
 
-if __package__:
-    from .Manager import create_controller
-else:
-    from Manager import create_controller
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from modules.manager.manager import create_controller
 
 
 def make_refsignal(duration=3, samplerate=48000, channels=5, output_path=None):
@@ -34,6 +35,9 @@ def make_refsignal(duration=3, samplerate=48000, channels=5, output_path=None):
         if not np.isfinite(recording).all():
             raise ValueError("The microphone recording contains non-finite samples.")
 
+        # Compare RMS levels over the whole recording when picking a reference mic.
+        # Convert to floats before squaring so integer WAV samples cannot overflow.
+        # axis=0 leaves one RMS value per mic.
         channel_levels = np.sqrt(np.mean(recording.astype(np.float64) ** 2, axis=0))
         best_channel = int(np.argmax(channel_levels))
         reference_recording = np.asarray(recording[:, best_channel], dtype=np.float32)

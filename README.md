@@ -1,0 +1,55 @@
+# KITT
+
+This is our KITT car project. The control center puts driving, recording and
+localization on the same page. You can try it with a simulated car first.
+
+## Start the control center
+
+Run these from the project folder. Use a virtual environment if you have one.
+
+```sh
+python -m pip install -r requirements.txt
+python -m modules.control_center.server
+```
+
+Open [localhost:5555](http://localhost:5555) in Chrome. Press Ctrl+C in the terminal to stop it.
+
+## Try it out
+
+- **Drive** — Leave it on **Simulated car**. Click the field, then use the arrow
+  keys or WASD. You can also drag the car to a different spot. The purple ring
+  shows the latest raw fix. The green car uses model speed and steering, and
+  drifts sideways toward the fix. For the real car, the first fix places the
+  model facing up the field (+Y). It keeps using the model between pulses.
+- **Beacon** — Set the pulse rate and count for **Run burst**, or choose
+  **Run continuously**. **Record test reference** opens a quarter-speed
+  preview. Pick a mic, adjust the start and end in milliseconds, then click
+  **Update clip**. **Auto trim** finds the pulse again.
+- **Record audio** — Capture a five-channel WAV and play a quarter-speed
+  preview of the strongest mic.
+- **Localization** — Replay the center recording or compare the preset mic
+  positions with the Willem example. The example uses exaggerated offsets.
+- **Calibrate mics** — Capture pulses at four or more known car positions.
+  Spread the points around the field, then click **Fit microphones**.
+
+For the real car, switch to **Real car**, use **Scan devices**, pick the car's
+COM port, and click **Connect**. You can send a serial command without selecting
+a mic. Select a five-channel input before transmitting to localize the pulses
+automatically. You can drive from the field while recording and tracking.
+Real bursts use a timer because the beacon firmware accepts on and off commands.
+
+## Where stuff is
+
+| Folder | What's there |
+| --- | --- |
+| [modules/control_center](modules/control_center/) | Browser UI and local Python server |
+| [modules/module1](modules/module1/) | Car connection and commands |
+| [modules/module2](modules/module2/) | Beacon recordings and reference pulse |
+| [modules/module3](modules/module3/) | Microphone calibration and car localization |
+| [modules/module4](modules/module4/) | Car motion model used for prediction |
+| [Recordings](Recordings/) | Recorded audio used for replay and testing |
+
+Pulses in the mics → time differences → Module 3 position fix → Module 4
+motion estimate and prediction.
+
+The notebooks start at [0_Table_of_Contents.ipynb](0_Table_of_Contents.ipynb).

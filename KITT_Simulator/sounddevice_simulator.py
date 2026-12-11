@@ -1,5 +1,10 @@
 import time as time
 import numpy as np
+
+if __package__:
+    from .array_geometry import MIC_POSITIONS
+else:
+    from array_geometry import MIC_POSITIONS
 import matplotlib.pyplot as plt
 
 try: 
@@ -89,16 +94,9 @@ class Stream:
 
     def __dist(self):
         # Calculate distances from the car to each microphone
-        mic_coor = np.array([[0, 0], [0, 460], [460, 460], [460, 0], [230, 0]])
-        car_coor = np.array([self.state.x, self.state.y])
-
-        D1 = np.linalg.norm(mic_coor[0] - car_coor)
-        D2 = np.linalg.norm(mic_coor[1] - car_coor)
-        D3 = np.linalg.norm(mic_coor[2] - car_coor)
-        D4 = np.linalg.norm(mic_coor[3] - car_coor)
-        D5 = np.linalg.norm(mic_coor[4] - car_coor)
-
-        return D1, D2, D3, D4, D5
+        speaker = [self.state.x, self.state.y, 27]
+        # Height counts here too, even though we draw the field from above.
+        return np.linalg.norm(MIC_POSITIONS - speaker, axis=1)
 
     @staticmethod
     def __interleave_and_prepare_buffer(*arrays):
@@ -106,6 +104,8 @@ class Stream:
         length = min(len(arr) for arr in arrays)
         arrays = [arr[:length] for arr in arrays]
 
+        # vstack puts each mic on a separate row. Reading down the columns gives all
+        # five mics for sample 0, then all five for sample 1.
         interleaved_list = np.vstack(arrays).reshape((-1,), order='F')
         buffer = interleaved_list.astype(np.float32)
         return buffer

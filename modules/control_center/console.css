@@ -1,0 +1,41 @@
+* { box-sizing: border-box }
+body { margin: 12px; color: #222; font: 15px/1.4 Arial, sans-serif }
+main { max-width: 1050px }
+header, nav, .controls, .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px }
+header { border-bottom: 1px solid #888; padding-bottom: 6px }
+h1 { margin: 0 16px 0 0; font-size: 24px }
+h2 { margin: 8px 0 4px; font-size: 17px }
+nav { margin: 10px 0; gap: 4px }
+nav button[aria-pressed=true] { border-style: inset; background: #d3d3d3; font-weight: bold }
+button, select, input { font: inherit }
+input { width: 5em }
+p { margin: 7px 0 }
+.dashboard { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px }
+/* Full-width board test
+.dashboard { grid-template-columns: 1fr; }
+.dashboard > section { width: 100%; }
+*/
+/* .dashboard > section { outline: 1px dashed blue; } */
+#telemetry { border-block: 1px solid #aaa; padding-bottom: 6px }
+.readouts { display: flex; flex-wrap: wrap; gap: 4px 24px }
+output { display: block; font: 14px/1.5 monospace }
+.readouts output { margin-bottom: 4px }
+/* .readouts output { background: lightyellow; } */
+/* Drag on map = steer or pick. Skip browser scrolling here. */
+#map { display: block; width: 100%; margin: 6px 0; border: 1px solid #aaa; touch-action: none; cursor: crosshair }
+/* #map { outline: 2px dashed orange; } */
+#map text { font: 12px Arial, sans-serif; paint-order: stroke; stroke: white; stroke-width: 3px }
+.legend { font-size: 13px }
+.preset { color: #236897 }
+.fitted { color: #a9461c }
+.measured { color: #713c91 }
+.current { color: #195842 }
+.future { color: #c62828 }
+fieldset { margin: 8px 0; padding: 8px; min-width: 0 }
+fieldset .controls { margin-bottom: 5px }
+#feedback { border-top: 1px dotted #999; padding-top: 5px }
+table { border-collapse: collapse }
+td, th { border: 1px solid #bbb; padding: 3px 8px; text-align: right }
+/* td, th { text-align: left; } */
+/* Small screen -> controls below map */
+@media (max-width: 720px) { .dashboard { grid-template-columns: 1fr } }

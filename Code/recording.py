@@ -30,5 +30,6 @@ filename = os.path.join(
 with open(filename, 'w', newline='') as file:
     writer = csv.writer(file)
     writer.writerow(['Mic1', 'Mic2', 'Mic3', 'Mic4', 'Mic5'])
+    # One row is one instant in time across all five mics.
     writer.writerows(recording)
 print(f"Data recording completed and saved to '{filename}'.")

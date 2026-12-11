@@ -27,6 +27,8 @@ class ChannelMath:
         H = Y / X
 
     # Set H[k]=0 where |X[k]| is smaller than a threshold
+    # A frequency barely present in the reference gives a huge, noisy ratio. Mask those
+    # bins before converting back to time.
     ii = np.absolute(X) < epsi * max(np.absolute(X))
     H[ii] = 0
 
@@ -43,6 +45,7 @@ class ChannelMath:
     Nx = len(x)
 
     ## Efficient implementation using a convolution
+    # Flipping the reference makes the peak show where the recorded pulse lines up with it.
     hhat = np.convolve(y, x[::-1], mode='full')
     # Do not skip the first Nx-1 samples. The delay can be negative.
     hhat = hhat[:Lhat] # truncate to length Lhat
@@ -57,6 +60,8 @@ class ChannelMath:
     peaks, _ = scipy.signal.find_peaks(np.abs(Y), height=0.5 * np.max(np.abs(Y)),
                                        distance=max(1, int(N_seg)))
     # Keep only the peaks with a complete pulse inside the recording
+    # A peak near the end can be loud but still leave too few samples to take a full
+    # beacon period.
     complete = peaks[peaks + N_seg <= len(Y)]
     latest_peak = complete[-1] if complete.size > 0 else (peaks[-1] if peaks.size > 0 else int(np.argmax(np.abs(Y))))
     N_LOS = 50  # Maximum line-of-sight delay, in samples
@@ -86,6 +91,7 @@ class ChannelMath:
     y1 = np.abs(h[p])
     y2 = np.abs(h[p + 1])
     d = y0 - 2 * y1 + y2
+    # print(p, y0, y1, y2)
     if d == 0:
         return p
     return p + 0.5 * (y0 - y2) / d
