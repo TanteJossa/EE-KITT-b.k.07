@@ -63,11 +63,11 @@
                 <h2>Position (cm)</h2>
                 <div class="readouts">
                     <div>
-                        <b class="measured">○ Last measured</b>
+                        <b class="measured">○ Latest raw fix</b>
                         <output id="measured">Waiting for pulse</output>
                     </div>
                     <div>
-                        <b class="current">▲ Current estimate</b>
+                        <b class="current">▲ Smoothed car</b>
                         <output id="current">—</output>
                     </div>
                     <div>
@@ -132,11 +132,14 @@
                         <polyline id="forecast-line" fill="none" stroke="#af6019" stroke-width="2" stroke-dasharray="4 3"/>
                         <!-- Click through forecast dots to the field -->
                         <g id="motion-marks" pointer-events="none"></g>
+                        <circle id="raw-fix" r="12" fill="none" stroke="#713c91" stroke-width="2"
+                                visibility="hidden" pointer-events="none"/>
                         <!-- <path d="M180 230 h100" stroke="red" stroke-dasharray="5 5"/> -->
                         <path id="car" d="M 9 0 L -6 -5 L -4 0 L -6 5 Z" fill="#186545" hidden/>
                     </svg>
+                    <p id="drive-help">Focus the field and use arrow keys or WASD. Drag the simulated car, or hold and drag to steer the real car. Hold Shift to drag while calibrating.</p>
                     <div class="legend">
-                        <span class="preset">○ Preset mic</span><span class="fitted">◆ <span id="fit-name">Willem example</span></span><span>▲ Model estimate</span><span class="future">● Forecast at equal time intervals</span>
+                        <span class="preset">○ Preset mic</span><span class="fitted">◆ <span id="fit-name">Willem example</span></span><span class="measured">○ Raw fix</span><span class="current">▲ Smoothed car</span><span class="future">● Forecast at equal time intervals</span>
                     </div>
                     <p id="pointer">Field coordinates in cm · origin at bottom left</p>
                     <output id="pose" aria-live="off"></output>
@@ -151,7 +154,7 @@
                             <input id="pulse-count" type="number" min="1" max="100" value="10"></label>
                             <label>
                                 Pulse rate (Hz)
-                                <input id="pulse-hz" type="number" min="1" max="10" step=".5" value="5">
+                                <input id="pulse-hz" type="number" min="1" max="10" step=".1" value="5">
                             </label>
                             <button id="emit">Run burst</button>
                             <button id="continuous">Run continuously</button>
@@ -172,24 +175,36 @@
                                 </select>
                             </label>
                             <label>
-                                Start from recording (ms)
+                                Start (ms)
                                 <input id="ref-start" type="number" min="0" step="any" placeholder="Auto">
+                            </label>
+                            <label>
+                                End (ms)
+                                <input id="ref-end" type="number" min="0" step="any" placeholder="Auto">
                             </label>
                         </div>
                         <button id="reference">Record test reference</button>
                         <button id="ref-apply" disabled>Update clip</button>
+                        <button id="ref-auto" disabled>Auto trim</button>
                         <output id="ref-result"></output><a id="ref-download" hidden>Download reference WAV</a>
+                        <div id="ref-listen" hidden>
+                            <p>Reference preview at quarter speed</p>
+                            <audio id="ref-player" controls preload="metadata"></audio>
+                        </div>
                     </fieldset>
                     <div id="drive-panel">
                         <h2>Drive</h2>
-                        <p id="drive-help">Click or tab to the field. Hold ↑/↓ to drive and ←/→ to steer, or use WASD. Release to stop. Drag the simulated car on the field. For the connected car, hold the field and drag up or down for throttle and sideways to steer.</p>
                         <button id="reset">Reset car</button>
                     </div>
                     <div id="record-panel" hidden>
                         <h2>Record audio</h2>
-                        <p>Simulated capture uses the selected pulse count and rate. Real capture records two seconds from the five microphones. Simulator mode generates a beacon at the car’s current position.</p>
+                        <p>Save five microphone channels using the selected pulse count and rate. If the beacon is running, capture its current pulses.</p>
                         <button id="record">Capture audio</button>
                         <p><a id="download" hidden>Download WAV</a></p>
+                        <div id="record-listen" hidden>
+                            <p id="record-preview-label"></p>
+                            <audio id="record-player" controls preload="metadata"></audio>
+                        </div>
                     </div>
                     <div id="calibrate-panel" hidden>
                         <h2>Calibrate microphones</h2>
@@ -211,9 +226,10 @@
                     </div>
                     <div id="localize-panel" hidden>
                         <h2>Position estimates</h2>
-                        <p>Purple dots mark detected positions every 0.5 s in replay or 0.2 s with the live array. Missed pulses leave gaps.</p>
+                        <p>Purple dots mark detected positions from the replay or microphone array.</p>
                         <button id="play">Replay center recording</button>
                         <button id="live" disabled>Show live array</button>
+                        <button id="listen" hidden>Listen for pulses</button>
                         <p id="tracking" role="status">Replay uses the preset array at (230, 230) cm.</p>
                         <h2>Localization error</h2>
                         <p>Distance from each known car position, in cm. Willem’s four recordings were also used to fit the microphones.</p>

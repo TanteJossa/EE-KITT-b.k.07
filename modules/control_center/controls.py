@@ -1,7 +1,9 @@
 """Exclusive hardware access and five-channel captures for the control center."""
 import base64
 from io import BytesIO
+from queue import Empty, Queue
 from threading import Event, Lock, Thread, Timer
+from time import monotonic
 from uuid import uuid4
 
 import numpy as np
@@ -12,10 +14,26 @@ from serial.tools import list_ports
 from .motion import integrate, pulse_settings
 from ..manager import manager
 from ..module1.kitt import KITT
-from ..module2.recording import load_reference_signal, record_pulses, send_pulse_and_record
+from ..module2.recording import load_reference_signal, record_pulses
 from ..module3.calibrate_mics import estimate_microphones, measure_pulses
 from ..module3.grid import travel_samples
 from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
+
+
+def wav_data(samples, rate, preview=False):
+    audio = BytesIO()
+    if preview:
+        # A quarter-speed mono copy makes the 15 kHz pulse easier to hear.
+        samples = samples - samples.mean()
+        peak = np.max(np.abs(samples))
+        if peak:
+            samples = samples * (.8 / peak)
+        samples = np.rint(samples * 32767).astype(np.int16)
+        rate //= 4
+    else:
+        samples = samples.astype(np.float32)
+    wavfile.write(audio, rate, samples)
+    return base64.b64encode(audio.getvalue()).decode()
 
 
 class Controls:
@@ -28,12 +46,19 @@ class Controls:
         self.car = self.owner = self.timer = None
         self.generation = 0
         self.beacon_hz = None
+        self.beacon_timer = None
+        self.listener = None
+        self.audio_capture = None
+        self.started_at = monotonic()
         bit = manager.BEACON_BIT_FREQUENCY
         count = manager.BEACON_REPETITION_COUNT
         self.rate, self.reference = load_reference_signal(bit, count)
         # print(bit, count, self.rate, self.reference.shape)
         self.finder = LocalizationCh2ParabolicFastGridNoCutVectorRefine(
             self.reference, self.rate, bit, count, bit/count, source_height=27)
+        # Quick simulator check with two pulses at 8 Hz.
+        # test_audio = self.simulate_audio([230, 230], 2, 8)
+        # assert test_audio.shape == (2 * round(self.rate / 8), 5)
 
     def connect(self, port):
         if self.car:
@@ -73,12 +98,16 @@ class Controls:
         if self.car:
             try:
                 self.halt()
-                self.end_tracking()
-                self.car.stop_beacon()
             finally:
-                self.beacon_hz = None
-                self.car.close()
-                self.car = self.owner = None
+                try:
+                    self.end_tracking()
+                    self.stop_beacon()
+                finally:
+                    self.car.close()
+                    self.car = self.owner = None
+                    with self.track.lock:
+                        self.track.points.clear()
+                        self.track.message = "Waiting for a pulse"
 
     def end_tracking(self):
         self.stop_tracking.set()
@@ -86,38 +115,65 @@ class Controls:
             self.worker.join()
             self.worker = None
 
+    def finder_for_rate(self, hz, geometry=None):
+        bit = self.finder.bitfreq
+        period = round(self.rate / hz)
+        reference = np.pad(self.reference[:period], (0, max(0, period-len(self.reference))))
+        return LocalizationCh2ParabolicFastGridNoCutVectorRefine(
+            reference, self.rate, bit, round(bit/hz), hz,
+            mic_positions=geometry, source_height=27)
+
     def start_tracking(self, device, geometry=None):
-        if not isinstance(device, int):
+        if type(device) is not int:
             raise ValueError("Select a five-channel audio input.")
+        hz = self.car.BEACON_BIT_FREQUENCY / self.car.BEACON_REPETITION_COUNT
+        geometry = self.finder.mic_positions if geometry is None else geometry
+        layout = tuple(map(tuple, geometry))
+        settings = (device, hz, layout)
+        if self.worker and self.worker.is_alive() and self.listener == settings:
+            return self.live_finder
         self.end_tracking()
-        finder = LocalizationCh2ParabolicFastGridNoCutVectorRefine(
-            self.reference, self.rate, self.finder.bitfreq, self.finder.repcount,
-            self.finder.reprate, mic_positions=geometry, source_height=27)
+        finder = self.finder_for_rate(hz, layout)
         if len(finder.mic_positions) != 5:
             raise ValueError("Tracking requires five microphones.")
         self.stop_tracking.clear()
+        ready = Event()
+        errors = []
         with self.track.lock:
             self.track.points.clear()
             self.track.message = "Waiting for a pulse"
 
         def capture():
-            stream = record_pulses(self.car, device, self.rate)
-            # print(device, self.rate)
+            # The listener shares the microphone with WAV capture.
+            stream = record_pulses(self.car, device, self.rate, transmit=False,
+                                   ready=ready, stop=self.stop_tracking)
             try:
-                for index, window in enumerate(stream, 1):
+                for window in stream:
                     if self.stop_tracking.is_set():
                         break
-                    if np.max(np.abs(window)) >= .005:
-                        self.track.append(index * finder.N_seg / self.rate, finder.locate(window))
+                    queue = self.audio_capture
+                    if queue is not None:
+                        queue.put(window)
+                    if np.min(np.max(np.abs(window), axis=0)) >= .005:
+                        self.track.append(monotonic()-self.started_at, finder.locate(window))
             except Exception as error:
+                errors.append(error)
                 with self.track.lock:
                     self.track.message = str(error)
                     self.track.points.clear()
             finally:
                 stream.close()
+                ready.set()
 
+        self.listener, self.live_finder = settings, finder
         self.worker = Thread(target=capture, daemon=True)
         self.worker.start()
+        if not ready.wait(2):
+            self.stop_tracking.set()
+            raise ValueError("The microphone input did not start.")
+        if errors:
+            raise ValueError(str(errors[0]))
+        return finder
 
     def serial_query(self, query):
         if query not in ("V", "S", "Sv", "Sd"):
@@ -160,19 +216,79 @@ class Controls:
         self.car.set_angle(150 + 50 * steer)
         self.car.set_speed(150 + 15 * throttle)
 
-    def manual_beacon(self, hz=None):
-        if self.worker and self.worker.is_alive():
-            raise ValueError("Stop live tracking before changing the beacon.")
-        self.car.stop_beacon()
+    def stop_beacon(self):
+        if self.beacon_timer:
+            self.beacon_timer.cancel()
+            self.beacon_timer = None
         self.beacon_hz = None
-        count = manager.BEACON_REPETITION_COUNT if hz is None else round(manager.BEACON_BIT_FREQUENCY / hz)
-        self.car.BEACON_REPETITION_COUNT = count
-        # print(hz, count)
-        self.car.configure_beacon()
-        if hz is not None:
-            self.car.start_beacon()
-            self.beacon_hz = manager.BEACON_BIT_FREQUENCY / count
+        self.car.stop_beacon()
+
+    def transmit(self, data, count, hz, queue=None):
+        self.stop_beacon()
+        bits = self.car.BEACON_BIT_FREQUENCY
+        repetitions = round(bits / hz)
+        previous = self.car.BEACON_REPETITION_COUNT
+        if previous != repetitions:
+            self.car.BEACON_REPETITION_COUNT = repetitions
+            try:
+                self.car.configure_beacon()
+            except Exception:
+                self.car.BEACON_REPETITION_COUNT = previous
+                raise
+        device = data.get("input")
+        if device is not None:
+            self.start_tracking(device, data.get("geometry"))
+        else:
+            self.end_tracking()
+            with self.track.lock:
+                self.track.points.clear()
+                self.track.message = "Select a five-channel input to localize pulses."
+        self.audio_capture = queue
+        self.car.start_beacon()
+        self.beacon_hz = bits / repetitions
+        if count is not None:
+            def finish():
+                with self.lock:
+                    if self.beacon_timer is timer:
+                        self.stop_beacon()
+
+            # Turn off halfway between the last pulse and the next one.
+            timer = Timer((count-.5) / self.beacon_hz, finish)
+            timer.daemon = True
+            self.beacon_timer = timer
+            timer.start()
         return {"hz": self.beacon_hz}
+
+    def read_audio(self, data, count, hz):
+        device = data.get("input")
+        if type(device) is not int:
+            raise ValueError("Select a five-channel audio input.")
+        queue = Queue()
+        try:
+            with self.lock:
+                self.check_owner(data)
+                if self.audio_capture is not None:
+                    raise ValueError("An audio capture is already running.")
+                actual_hz = self.beacon_hz or hz
+                if count / actual_hz > 15:
+                    raise ValueError("For WAV capture choose a burst of 15 seconds or less.")
+                if self.beacon_hz is None:
+                    actual_hz = self.transmit(data, count, hz, queue)["hz"]
+                    finder = self.live_finder
+                else:
+                    finder = self.start_tracking(device, data.get("geometry"))
+                    self.audio_capture = queue
+            # One extra block gives the last pulse time to travel to the microphones.
+            # Keep the controller lock free while waiting so steering still works.
+            blocks = [queue.get(timeout=2) for _ in range(count+1)]
+            # print(len(blocks), finder.N_seg, actual_hz)
+            return np.concatenate(blocks), actual_hz, finder
+        except Empty:
+            raise ValueError("No audio arrived from the five-channel input.") from None
+        finally:
+            with self.lock:
+                if self.audio_capture is queue:
+                    self.audio_capture = None
 
     def simulate_audio(self, xy, count, hz):
         xy = np.asarray(xy, dtype=float)
@@ -193,31 +309,23 @@ class Controls:
     def reference_test(self, data, real):
         _, hz = pulse_settings(data)
         if real:
-            device = data.get("input")
-            if not isinstance(device, int):
-                raise ValueError("Select the five-channel input first.")
-            if self.worker and self.worker.is_alive():
-                raise ValueError("Stop live tracking before recording a reference.")
-            self.halt()
-            resume = self.beacon_hz
-            try:
-                hz = self.manual_beacon(resume or hz)["hz"]
-                samples = send_pulse_and_record(self.car, device, duration=2, samplerate=self.rate)
-            finally:
-                self.manual_beacon(resume)
+            samples, hz, _ = self.read_audio(data, 4, hz)
         else:
             samples = self.simulate_audio(data.get("xy", [230, 230]), 4, hz)
         capture_id = uuid4().hex
         # print(samples.shape, hz)
-        if len(self.reference_captures) >= 4:
-            del self.reference_captures[next(iter(self.reference_captures))]
-        self.reference_captures[capture_id] = (samples, hz)
+        with self.lock:
+            if len(self.reference_captures) >= 4:
+                del self.reference_captures[next(iter(self.reference_captures))]
+            self.reference_captures[capture_id] = (samples, hz)
         return self.reference_clip(capture_id, data)
 
     def reference_clip(self, capture_id, data):
-        if capture_id not in self.reference_captures:
+        with self.lock:
+            capture = self.reference_captures.get(capture_id)
+        if capture is None:
             raise ValueError("Reference capture expired. Record another test.")
-        samples, hz = self.reference_captures[capture_id]
+        samples, hz = capture
         selected = data.get("channel")
         if selected is None:
             channel = int(np.argmax(np.max(np.abs(samples), axis=0)))
@@ -238,23 +346,25 @@ class Controls:
                               distance=max(1, int(self.rate / (block*hz)*.7)))
         peaks = peaks - 1
         # print(peaks, block)
-        period = round(self.rate / hz)
         if not len(peaks):
             raise ValueError("No reference pulse detected.")
-        center = peaks[len(peaks)//2]*block
-        start = min(max(0, center-period//2), len(signal)-period)
-        max_start = (len(signal)-period)*1000/self.rate
-        # print(center, start, max_start)
+        # Start with the middle pulse plus a little silence on each side.
+        first = last = peaks[len(peaks)//2]
+        threshold = levels[first] * .1
+        while first > 0 and levels[first-1] > threshold:
+            first -= 1
+        while last+1 < len(levels) and levels[last+1] > threshold:
+            last += 1
+        start = max(0, (first-2)*block)
+        end = min(len(signal), (last+3)*block)
+        total_ms = len(signal)*1000/self.rate
         if data.get("start_ms") is not None:
-            ms = float(data["start_ms"])
-            if not 0 <= ms <= max_start:
-                raise ValueError(f"Choose a start between 0 and {max_start:.2f} ms.")
-
-            # UI milliseconds -> WAV sample index
-            start = round(ms*self.rate/1000)
-        # print(channel, start, period)
-        clip = signal[start:start+period]
-        # print(start, period, clip.shape)
+            start = round(float(data["start_ms"])*self.rate/1000)
+        if data.get("end_ms") is not None:
+            end = round(float(data["end_ms"])*self.rate/1000)
+        if not (0 <= start and start+block <= end <= len(signal)):
+            raise ValueError(f"Choose a trim of at least 1 ms within the {total_ms:.2f} ms recording.")
+        clip = signal[start:end]
         spectrum = np.abs(np.fft.rfft((clip-clip.mean()) * np.hanning(len(clip))))
         # Skip DC -> add 1 to bin index -> Hz
         dominant = float(np.argmax(spectrum[1:])+1) * self.rate / len(clip)
@@ -263,33 +373,37 @@ class Controls:
         intervals = np.diff(peaks)*block/self.rate
         measured = None if not len(intervals) else round(1/np.median(intervals), 2)
         # print(intervals, measured)
-        audio = BytesIO()
-        wavfile.write(audio, self.rate, clip.astype(np.float32))
-        return {"wav": base64.b64encode(audio.getvalue()).decode(), "rate": self.rate,
-                "capture_id": capture_id, "start_ms": start*1000/self.rate, "max_ms": max_start,
+        # print(start, end, len(clip), dominant)
+        return {"wav": wav_data(clip, self.rate), "preview": wav_data(clip, self.rate, preview=True),
+                "capture_id": capture_id, "start_ms": start*1000/self.rate,
+                "end_ms": end*1000/self.rate, "total_ms": total_ms,
                 "dominant_hz": round(dominant), "pulse_hz": measured, "channel": channel+1}
     def capture(self, data, real):
+        measure = data["action"] == "measure"
+        count, hz = pulse_settings(data)
+        if measure:
+            count = 4 if real else 2
         if real:
-            self.halt()
-            self.end_tracking()
-            device = data.get("input")
-            if not isinstance(device, int):
-                raise ValueError("Select a five-channel audio input.")
-            samples = send_pulse_and_record(self.car, device, duration=1, samplerate=self.rate)
+            samples, _, finder = self.read_audio(data, count, hz)
         else:
-            count, hz = pulse_settings(data) if data["action"] == "record" else (2, 5)
             if count / hz > 15:
                 raise ValueError("For WAV capture choose a burst of 15 seconds or less.")
             samples = self.simulate_audio(data["xy"], count, hz)
-            # print(count, hz, samples.shape)
-        if data["action"] == "measure":
-            return {"delays": measure_pulses(samples, self.finder, two_pulses=True).tolist()}
-        audio = BytesIO()
-        wavfile.write(audio, self.rate, samples.astype(np.float32))
-        return {"wav": base64.b64encode(audio.getvalue()).decode(), "seconds": len(samples)/self.rate}
+            if measure:
+                finder = self.finder_for_rate(hz)
+        if measure:
+            return {"delays": measure_pulses(samples, finder, two_pulses=True).tolist()}
+        mic = np.argmax(np.max(np.abs(samples), axis=0))
+        return {"wav": wav_data(samples, self.rate), "seconds": len(samples)/self.rate,
+                "preview": wav_data(samples[:, mic], self.rate, preview=True), "channel": int(mic)+1}
+
+    def check_owner(self, data):
+        if not self.car or data.get("token") != self.owner:
+            raise ValueError("Connect this tab to the real car first.")
 
     def command(self, data):
         action = data["action"]
+        real = data.get("mode") == "real"
         if action == "motion":
             dt, horizon = float(data["dt"]), float(data["horizon"])
             if not (0 < dt <= .25 and .25 <= horizon <= 3):
@@ -308,25 +422,27 @@ class Controls:
             # print(mics, rms)
             return {"mic_positions": mics.round(2).tolist(), "source_height": 27,
                     "rms_samples": rms.round(2).tolist()}
+        if action == "reference-clip":
+            return self.reference_clip(data.get("capture_id"), data)
+        if action == "reference":
+            return self.reference_test(data, real)
+        if action in ("record", "measure"):
+            return self.capture(data, real)
         with self.lock:
-            if action == "reference-clip":
-                return self.reference_clip(data.get("capture_id"), data)
             if action == "connect":
                 return self.connect(data["port"])
-            real = data.get("mode") == "real"
-            if real and (not self.car or data.get("token") != self.owner):
-                raise ValueError("Connect this tab to the real car first.")
+            if real:
+                self.check_owner(data)
             if real and action == "serial-query":
                 return self.serial_query(data.get("query"))
-            if real and action in ("beacon-on", "beacon-off"):
-                hz = pulse_settings(data)[1] if action == "beacon-on" else None
-                return self.manual_beacon(hz)
-            if action == "reference":
-                return self.reference_test(data, real)
-            if real and self.beacon_hz and action in ("record", "measure", "track"):
-                raise ValueError("Stop continuous transmission before starting this capture.")
-            if action in ("record", "measure"):
-                return self.capture(data, real)
+            if real and action in ("beacon-on", "beacon-burst", "track", "end-track") and self.audio_capture is not None:
+                raise ValueError("Wait for the current audio capture to finish.")
+            if real and action in ("beacon-on", "beacon-burst"):
+                count, hz = pulse_settings(data)
+                return self.transmit(data, count if action == "beacon-burst" else None, hz)
+            if real and action == "beacon-off":
+                self.stop_beacon()
+                return {"hz": None}
             if real and action == "drive":
                 self.drive(data["throttle"], data["steer"])
             elif real and action == "track":

@@ -29,7 +29,6 @@ function reset() {
 
 get("reset").onclick = () => { reset(); field.focus(); };
 field.onkeydown = event => {
-    if (get("drive-panel").hidden) return;
     if (directions[event.key] && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         keys.add(event.key);
