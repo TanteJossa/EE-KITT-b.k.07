@@ -4,12 +4,18 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import sys
 from tempfile import mkdtemp
 
 import numpy as np
 
-from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
-from .controller import Controller
+if __package__:
+    from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
+    from .controller import Controller
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from modules.manager.controller import Controller
+    from modules.module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
 
 '''
 here we can change the parameters of the beacon signal, if needed change the repetition count. 
