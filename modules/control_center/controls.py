@@ -1,7 +1,9 @@
 """Exclusive hardware access and five-channel captures for the control center."""
 import base64
 from io import BytesIO
-from threading import Event, Lock, Thread, Timer
+from math import atan2, hypot, pi
+from threading import Event, Lock, RLock, Thread, Timer, current_thread
+from time import monotonic
 from uuid import uuid4
 
 import numpy as np
@@ -9,7 +11,18 @@ from scipy.io import wavfile
 from scipy.signal import find_peaks
 from serial.tools import list_ports
 
-from .motion import integrate, pulse_settings
+from .motion import advance, integrate, pulse_settings
+from .challenge import (
+    ALIGNMENT_TOLERANCE_RAD,
+    ARRIVAL_TOLERANCE_CM,
+    CORRECTION_TOLERANCE_RAD,
+    heading_from_field_edge,
+    new_challenge_model,
+    predict_steering_duration,
+    predict_stopping_displacement,
+    target_geometry,
+    wrap_angle,
+)
 from ..manager import manager
 from ..module1.kitt import KITT
 from ..module2.recording import load_reference_signal, record_pulses, send_pulse_and_record
@@ -28,6 +41,20 @@ class Controls:
         self.car = self.owner = self.timer = None
         self.generation = 0
         self.beacon_hz = None
+        self.challenge_thread = None
+        self.challenge_cancel = Event()
+        # Serialize normal drives, the watchdog timer, and autonomous stop.
+        self.challenge_drive_lock = RLock()
+        self.challenge_beacon_lock = Lock()
+        self.challenge_status_lock = Lock()
+        self.challenge_started_at = None
+        self.challenge_previous_beacon_hz = None
+        self.challenge_beacon_changed = False
+        self.challenge_status = {
+            "state": "idle",
+            "message": "Challenge A is ready.",
+            "elapsed": 0.0,
+        }
         bit = manager.BEACON_BIT_FREQUENCY
         count = manager.BEACON_REPETITION_COUNT
         self.rate, self.reference = load_reference_signal(bit, count)
@@ -57,19 +84,21 @@ class Controls:
                 "bit_hz": car.BEACON_BIT_FREQUENCY}
 
     def halt(self):
-        self.generation += 1
-        if self.timer:
-            self.timer.cancel()
-        if self.car:
-            self.car.stop()
+        with self.challenge_drive_lock:
+            self.generation += 1
+            if self.timer:
+                self.timer.cancel()
+            if self.car:
+                self.car.stop()
 
     def expire(self, generation):
         with self.lock:
-            # Ignore stale stop timers after a new drive command.
-            if generation == self.generation:
-                self.halt()
+            with self.challenge_drive_lock:
+                if generation == self.generation:
+                    self.halt()
 
     def disconnect(self):
+        self.stop_challenge()
         if self.car:
             try:
                 self.halt()
@@ -147,18 +176,331 @@ class Controls:
     def drive(self, throttle, steer):
         if throttle not in (-1, 0, 1) or steer not in (-1, 0, 1):
             raise ValueError("Invalid driving command.")
-        if not throttle and not steer:
+        with self.challenge_drive_lock:
+            if not throttle and not steer:
+                self.halt()
+                return
+            self.generation += 1
+            if self.timer:
+                self.timer.cancel()
+            self.timer = Timer(.45, self.expire, args=(self.generation,))
+            # print(throttle, steer, self.generation)
+            self.timer.daemon = True
+            self.timer.start()
+            self.car.set_angle(150 + 50 * steer)
+            self.car.set_speed(150 + 10 * throttle)
+
+    def _set_challenge_status(self, state, message, **details):
+        elapsed = 0.0
+        if self.challenge_started_at is not None:
+            elapsed = round(monotonic() - self.challenge_started_at, 1)
+        status = {"state": state, "message": message, "elapsed": elapsed, **details}
+        with self.challenge_status_lock:
+            self.challenge_status = status
+
+    def challenge_status_snapshot(self):
+        with self.challenge_status_lock:
+            status = dict(self.challenge_status)
+        if status["state"] in (
+            "starting", "turning", "correcting", "driving", "braking"
+        ) and self.challenge_started_at is not None:
+            status["elapsed"] = round(monotonic() - self.challenge_started_at, 1)
+        return status
+
+    def _challenge_is_active(self):
+        return self.challenge_status_snapshot()["state"] in (
+            "starting", "turning", "correcting", "driving", "braking"
+        )
+
+    def start_challenge(self, target, device, geometry=None):
+        if not isinstance(device, int) or isinstance(device, bool):
+            raise ValueError("Select a five-channel microphone input before starting Challenge A.")
+        target = np.asarray(target, dtype=float)
+        if (target.shape != (2,) or not np.all(np.isfinite(target))
+                or not np.all((0 <= target) & (target <= 460))):
+            raise ValueError("Enter a destination within the 460 cm field.")
+        if self.challenge_thread and self.challenge_thread.is_alive():
+            raise ValueError("A challenge is already running.")
+
+        self.end_tracking()
+        previous_beacon_hz = self.beacon_hz
+        default_beacon_hz = manager.BEACON_BIT_FREQUENCY / manager.BEACON_REPETITION_COUNT
+        self.manual_beacon(default_beacon_hz)
+        self.challenge_previous_beacon_hz = previous_beacon_hz
+        self.challenge_beacon_changed = True
+        try:
+            self.start_tracking(device, geometry)
+        except Exception:
+            self._restore_challenge_beacon()
+            raise
+        self.challenge_cancel = Event()
+        self.challenge_started_at = monotonic()
+        self._set_challenge_status(
+            "starting", "Waiting for a live starting position.", target=target.tolist()
+        )
+        self.challenge_thread = Thread(
+            target=self._run_challenge_a,
+            args=(target.tolist(), self.challenge_cancel),
+            daemon=True,
+        )
+        self.challenge_thread.start()
+        return self.challenge_status_snapshot()
+
+    def stop_challenge(self):
+        if not self._challenge_is_active():
+            return self.challenge_status_snapshot()
+
+        self.challenge_cancel.set()
+        with self.challenge_drive_lock:
             self.halt()
-            return
-        self.generation += 1
-        if self.timer:
-            self.timer.cancel()
-        self.timer = Timer(.45, self.expire, args=(self.generation,))
-        # print(throttle, steer, self.generation)
-        self.timer.daemon = True
-        self.timer.start()
-        self.car.set_angle(150 + 25 * steer)
-        self.car.set_speed(150 + 8 * throttle)
+        worker = self.challenge_thread
+        if worker and worker is not current_thread():
+            worker.join(timeout=3)
+        self.end_tracking()
+        self._restore_challenge_beacon()
+        if self._challenge_is_active():
+            self._set_challenge_status("stopped", "Challenge A stopped.")
+        return self.challenge_status_snapshot()
+
+    def _restore_challenge_beacon(self):
+        with self.challenge_beacon_lock:
+            if not self.challenge_beacon_changed:
+                return
+            previous_beacon_hz = self.challenge_previous_beacon_hz
+            self.challenge_beacon_changed = False
+            self.challenge_previous_beacon_hz = None
+            if self.car:
+                self.manual_beacon(previous_beacon_hz)
+
+    def _run_challenge_a(self, target, cancel):
+        model = new_challenge_model([230, 230], pi / 2)
+        latest_fix = None
+        last_fix_at = None
+        previous_fix = None
+        model_heading_at_last_fix = None
+        position = None
+        heading = None
+        phase = "starting"
+        command_throttle = 0
+        command_steer = 0
+        turn_deadline = None
+        awaiting_heading_fix = False
+        steering_prediction = 0.0
+        stopped_fixes = 0
+        last_model_update = monotonic()
+        try:
+            while not cancel.wait(.1):
+                now = monotonic()
+                model_elapsed = min(.5, max(.001, now - last_model_update))
+                last_model_update = now
+                while model_elapsed > 0:
+                    step = min(.025, model_elapsed)
+                    advance(model, 1, command_throttle, command_steer, step)
+                    model_elapsed -= step
+
+                tracking = self.track.snapshot()
+                points = tracking["points"]
+                new_fix = False
+                if points:
+                    fix = tuple(points[-1])
+                    if fix != latest_fix:
+                        latest_fix = fix
+                        new_fix = True
+                        position = [float(fix[1]), float(fix[2])]
+                        last_fix_at = monotonic()
+                        if heading is None:
+                            heading = heading_from_field_edge(position)
+                            model.position = np.asarray(position, dtype=float) / 100
+                            model.orientation = heading
+                            model.velocity = 0.0
+                            model_heading_at_last_fix = heading
+                        else:
+                            dx = position[0] - previous_fix[1]
+                            dy = position[1] - previous_fix[2]
+                            travel_cm = hypot(dx, dy)
+                            sample_dt = float(fix[0]) - float(previous_fix[0])
+                            predicted_heading = model.orientation
+                            if sample_dt > 0:
+                                measured_speed = min(2.0, travel_cm / (100 * sample_dt))
+                                model.velocity = .65 * model.velocity + .35 * measured_speed
+                            if travel_cm >= 2:
+                                course = atan2(dy, dx)
+                                model_turn = wrap_angle(
+                                    predicted_heading - model_heading_at_last_fix
+                                )
+                                measured_heading = wrap_angle(course + model_turn / 2)
+                                heading = wrap_angle(
+                                    predicted_heading
+                                    + .65 * wrap_angle(measured_heading - predicted_heading)
+                                )
+                            else:
+                                heading = predicted_heading
+                            model.position = np.asarray(position, dtype=float) / 100
+                            model.orientation = heading
+                            model_heading_at_last_fix = heading
+                        previous_fix = fix
+
+                if position is None:
+                    if now - self.challenge_started_at > 5:
+                        message = tracking["message"]
+                        if message == "Waiting for a pulse":
+                            message = "No live microphone positions were received."
+                        raise RuntimeError(message)
+                    self._set_challenge_status(
+                        "starting", "Waiting for the first live position."
+                    )
+                    continue
+                if last_fix_at is None or now - last_fix_at > 2:
+                    raise RuntimeError(
+                        "Live position updates stopped; KITT was stopped for safety."
+                    )
+
+                distance, error, along, _ = target_geometry(position, target, heading)
+                if phase != "braking" and distance <= ARRIVAL_TOLERANCE_CM:
+                    phase = "braking"
+                    command_throttle = command_steer = 0
+                    stopped_fixes = 0
+                    with self.challenge_drive_lock:
+                        self.halt()
+
+                if phase == "braking":
+                    if new_fix:
+                        if model.velocity <= .06 and not model.active_motor:
+                            stopped_fixes += 1
+                        else:
+                            stopped_fixes = 0
+                    if stopped_fixes >= 2:
+                        if distance <= ARRIVAL_TOLERANCE_CM:
+                            cancel.set()
+                            with self.challenge_drive_lock:
+                                self.halt()
+                            self.end_tracking()
+                            self._restore_challenge_beacon()
+                            self._set_challenge_status(
+                                "complete",
+                                "Challenge A complete. KITT is stationary within 30 cm of the destination.",
+                                position=position,
+                                distance_cm=round(distance, 1),
+                                speed_mps=round(model.velocity, 2),
+                                target=target,
+                            )
+                            return
+                        phase = "turning" if abs(error) > ALIGNMENT_TOLERANCE_RAD else "driving"
+                        turn_deadline = None
+                        awaiting_heading_fix = False
+                        stopped_fixes = 0
+                    else:
+                        self._set_challenge_status(
+                            "braking",
+                            "Braking and checking that KITT has stopped.",
+                            position=position,
+                            distance_cm=round(distance, 1),
+                            speed_mps=round(model.velocity, 2),
+                            target=target,
+                        )
+                        continue
+
+                if phase == "starting":
+                    phase = (
+                        "turning" if abs(error) > ALIGNMENT_TOLERANCE_RAD else "driving"
+                    )
+                if phase == "driving" and abs(error) > CORRECTION_TOLERANCE_RAD:
+                    phase = "correcting"
+                    turn_deadline = None
+                    awaiting_heading_fix = False
+
+                if phase in ("turning", "correcting"):
+                    if abs(error) <= ALIGNMENT_TOLERANCE_RAD:
+                        phase = "driving"
+                        turn_deadline = None
+                        awaiting_heading_fix = False
+                        steering_prediction = 0.0
+                        command_throttle, command_steer = 1, 0
+                        self.drive(command_throttle, command_steer)
+                        message = "Aligned; driving toward the destination."
+                    else:
+                        desired_steer = 1 if error > 0 else -1
+                        if new_fix:
+                            turn_deadline = None
+                            awaiting_heading_fix = False
+                        if (not awaiting_heading_fix
+                                and (turn_deadline is None or desired_steer != command_steer)):
+                            steering_prediction = predict_steering_duration(
+                                model, error, desired_steer
+                            )
+                            turn_deadline = now + steering_prediction
+                        if not awaiting_heading_fix and now >= turn_deadline:
+                            command_steer = 0
+                            awaiting_heading_fix = True
+                            message = "Model-predicted steering burst finished; checking heading."
+                        else:
+                            command_steer = desired_steer
+                            message = (
+                                "Turning toward the destination; model predicts "
+                                f"{steering_prediction:.2f} s."
+                                if phase == "turning" else
+                                "Correcting direction; model predicts "
+                                f"{steering_prediction:.2f} s."
+                            )
+                        command_throttle = 1
+                        self.drive(command_throttle, command_steer)
+                    self._set_challenge_status(
+                        phase, message,
+                        position=position,
+                        distance_cm=round(distance, 1),
+                        speed_mps=round(model.velocity, 2),
+                        steering_seconds=round(steering_prediction, 2),
+                        target=target,
+                    )
+                    continue
+
+                command_throttle, command_steer = 1, 0
+                stop_dx, stop_dy = predict_stopping_displacement(
+                    model,
+                    command_throttle,
+                    command_steer,
+                    1 / max(float(self.finder.reprate), .1) + .1,
+                )
+                stopping_distance = hypot(stop_dx, stop_dy)
+                predicted_stop = [position[0] + stop_dx, position[1] + stop_dy]
+                stop_error = hypot(target[0] - predicted_stop[0], target[1] - predicted_stop[1])
+                if (phase == "driving" and along > 0 and model.velocity > .08
+                        and stop_error <= ARRIVAL_TOLERANCE_CM):
+                    phase = "braking"
+                    command_throttle = command_steer = 0
+                    stopped_fixes = 0
+                    with self.challenge_drive_lock:
+                        self.halt()
+                    self._set_challenge_status(
+                        "braking",
+                        "Braking at the model-predicted stopping point.",
+                        position=position,
+                        distance_cm=round(distance, 1),
+                        stopping_distance_cm=round(stopping_distance, 1),
+                        speed_mps=round(model.velocity, 2),
+                        target=target,
+                    )
+                    continue
+
+                self.drive(command_throttle, command_steer)
+                self._set_challenge_status(
+                    "driving",
+                    "Driving toward the destination; checking heading and braking distance.",
+                    position=position,
+                    distance_cm=round(distance, 1),
+                    stopping_distance_cm=round(stopping_distance, 1),
+                    speed_mps=round(model.velocity, 2),
+                    target=target,
+                )
+        except Exception as error:
+            cancel.set()
+            with self.challenge_drive_lock:
+                self.halt()
+            try:
+                self.end_tracking()
+                self._restore_challenge_beacon()
+            finally:
+                self._set_challenge_status("error", str(error), target=target)
 
     def manual_beacon(self, hz=None):
         if self.worker and self.worker.is_alive():
@@ -316,7 +658,16 @@ class Controls:
             real = data.get("mode") == "real"
             if real and (not self.car or data.get("token") != self.owner):
                 raise ValueError("Connect this tab to the real car first.")
+            if real and action == "challenge-status":
+                return self.challenge_status_snapshot()
+            if real and action == "challenge-start":
+                return self.start_challenge(data.get("target"), data.get("input"),
+                                            data.get("geometry"))
+            if real and action == "challenge-stop":
+                return self.stop_challenge()
             if real and action == "serial-query":
+                if self._challenge_is_active():
+                    raise ValueError("Stop Challenge A before sending a serial command.")
                 return self.serial_query(data.get("query"))
             if real and action in ("beacon-on", "beacon-off"):
                 hz = pulse_settings(data)[1] if action == "beacon-on" else None
@@ -328,10 +679,16 @@ class Controls:
             if action in ("record", "measure"):
                 return self.capture(data, real)
             if real and action == "drive":
+                if self._challenge_is_active():
+                    raise ValueError("Stop Challenge A before using manual drive.")
                 self.drive(data["throttle"], data["steer"])
             elif real and action == "track":
+                if self._challenge_is_active():
+                    raise ValueError("Stop Challenge A before changing tracking.")
                 self.start_tracking(data.get("input"), data.get("geometry"))
             elif real and action == "end-track":
+                if self._challenge_is_active():
+                    raise ValueError("Stop Challenge A before stopping tracking.")
                 self.end_tracking()
             elif real and action == "disconnect":
                 self.disconnect()

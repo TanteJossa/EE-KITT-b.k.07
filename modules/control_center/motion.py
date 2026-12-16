@@ -4,7 +4,10 @@ from math import ceil, pi
 
 import numpy as np
 
-from ..module4.dynamics import KittDynamics
+from ..module4.dynamics import KITT_Dynamics
+
+
+TURN_RADIUS_M = .85
 
 
 def initial_state(xy):
@@ -13,7 +16,15 @@ def initial_state(xy):
 
 
 def model_from(state):
-    model = KittDynamics(5.6, .335, 5.9, 8.3, rolling_friction=1.2)
+    model = KITT_Dynamics(
+        mass=5.6,
+        wheelbase=.335,
+        friction_coefficient=4.7,
+        motor_force=9.0,
+        rolling_friction=1.7,
+        t_delay_start=.50,
+        t_delay_stop=.40,
+    )
 
     # Board cm -> model metres
     model.position = np.asarray(state["xy"], dtype=float) / 100
@@ -36,7 +47,7 @@ def advance(model, direction, throttle, steer, seconds):
             model.orientation += pi
             direction = throttle
             # print(throttle, direction, model.orientation)
-        radius = direction * steer * .85 if steer else float("inf")
+        radius = direction * steer * TURN_RADIUS_M if steer else float("inf")
         # print(direction, radius, throttle)
         model.update(throttle == direction, radius, seconds/count)
         bounded = np.clip(model.position, 0, 4.60)

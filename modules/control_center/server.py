@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from threading import Thread
 
+#import KITT_Simulator.array_geometry
 from KITT_Simulator.array_geometry import MIC_POSITIONS
 from .controls import Controls
 from .devices import discover
@@ -20,6 +21,7 @@ FILES = {
     "/calibration.json": ("calibration.json", "application/json"),
     "/motion.js": ("motion.js", "text/javascript; charset=utf-8"),
     "/console.js": ("console.js", "text/javascript; charset=utf-8"),
+    "/challenge.js": ("challenge.js", "text/javascript; charset=utf-8"),
     "/console.css": ("console.css", "text/css; charset=utf-8"),
     "/field.js": ("field.js", "text/javascript; charset=utf-8"),
 }
