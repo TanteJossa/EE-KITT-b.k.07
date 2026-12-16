@@ -20,6 +20,7 @@ from .challenge import (
     distance_to_segment,
     heading_from_displacement,
     new_challenge_model,
+    plan_waypoint_approach,
     predict_steering_duration,
     target_geometry,
     wrap_angle,
@@ -52,6 +53,7 @@ class Controls:
         self.challenge_beacon_lock = Lock()
         self.challenge_status_lock = Lock()
         self.challenge_started_at = None
+        self.challenge_type = "A"
         self.challenge_previous_beacon_hz = None
         self.challenge_beacon_changed = False
         self.challenge_status = {
@@ -198,7 +200,13 @@ class Controls:
         elapsed = 0.0
         if self.challenge_started_at is not None:
             elapsed = round(monotonic() - self.challenge_started_at, 1)
-        status = {"state": state, "message": message, "elapsed": elapsed, **details}
+        status = {
+            "state": state,
+            "message": message,
+            "elapsed": elapsed,
+            "challenge_type": self.challenge_type,
+            **details,
+        }
         with self.challenge_status_lock:
             self.challenge_status = status
 
@@ -207,7 +215,7 @@ class Controls:
             status = dict(self.challenge_status)
         if status["state"] in (
             "starting", "probing", "turning", "correcting", "driving",
-            "reverse_braking", "braking"
+            "reverse_braking", "braking", "waypoint_wait"
         ) and self.challenge_started_at is not None:
             status["elapsed"] = round(monotonic() - self.challenge_started_at, 1)
         return status
@@ -215,16 +223,31 @@ class Controls:
     def _challenge_is_active(self):
         return self.challenge_status_snapshot()["state"] in (
             "starting", "probing", "turning", "correcting", "driving",
-            "reverse_braking", "braking"
+            "reverse_braking", "braking", "waypoint_wait"
         )
 
-    def start_challenge(self, target, device, geometry=None):
+    def start_challenge(self, targets, device, geometry=None, challenge_type="A"):
         if not isinstance(device, int) or isinstance(device, bool):
-            raise ValueError("Select a five-channel microphone input before starting Challenge A.")
-        target = np.asarray(target, dtype=float)
-        if (target.shape != (2,) or not np.all(np.isfinite(target))
-                or not np.all((0 <= target) & (target <= 460))):
-            raise ValueError("Enter a destination within the 460 cm field.")
+            raise ValueError(
+                f"Select a five-channel microphone input before starting Challenge {challenge_type}."
+            )
+        if challenge_type not in ("A", "B"):
+            raise ValueError("Choose Challenge A or B.")
+        targets = np.asarray(targets, dtype=float)
+        expected_targets = 1 if challenge_type == "A" else 2
+        if (targets.shape == (2,) and challenge_type == "A"):
+            targets = targets.reshape(1, 2)
+        if (targets.shape != (expected_targets, 2)
+                or not np.all(np.isfinite(targets))
+                or not np.all((0 <= targets) & (targets <= 460))):
+            raise ValueError(
+                f"Enter {expected_targets} destination(s) within the 460 cm field."
+            )
+        target_list = targets.tolist()
+        approach = (
+            plan_waypoint_approach(target_list[0], target_list[1])
+            if challenge_type == "B" else None
+        )
         if self.challenge_thread and self.challenge_thread.is_alive():
             raise ValueError("A challenge is already running.")
 
@@ -241,12 +264,16 @@ class Controls:
             raise
         self.challenge_cancel = Event()
         self.challenge_started_at = monotonic()
+        self.challenge_type = challenge_type
         self._set_challenge_status(
-            "starting", "Waiting for a live starting position.", target=target.tolist()
+            "starting",
+            f"Waiting for a live starting position for Challenge {challenge_type}.",
+            challenge_type=challenge_type,
+            targets=target_list,
         )
         self.challenge_thread = Thread(
-            target=self._run_challenge_a,
-            args=(target.tolist(), self.challenge_cancel),
+            target=self._run_challenge_route,
+            args=(target_list, challenge_type, approach, self.challenge_cancel),
             daemon=True,
         )
         self.challenge_thread.start()
@@ -265,7 +292,7 @@ class Controls:
         self.end_tracking()
         self._restore_challenge_beacon()
         if self._challenge_is_active():
-            self._set_challenge_status("stopped", "Challenge A stopped.")
+            self._set_challenge_status("stopped", "Challenge stopped.")
         return self.challenge_status_snapshot()
 
     def _restore_challenge_beacon(self):
@@ -278,8 +305,13 @@ class Controls:
             if self.car:
                 self.manual_beacon(previous_beacon_hz)
 
-    def _run_challenge_a(self, target, cancel):
+    def _run_challenge_route(self, targets, challenge_type, approach, cancel):
         model = new_challenge_model([230, 230], pi / 2)
+        waypoint_index = 0
+        target = targets[waypoint_index]
+        staging_point = approach["staging_point"] if approach else None
+        staging_reached = challenge_type != "B"
+        waypoint_wait_until = None
         latest_fix = None
         last_fix_at = None
         previous_fix = None
@@ -351,7 +383,9 @@ class Controls:
                                     phase = "starting"
                                     model.orientation = heading
                                     model_heading_at_last_fix = heading
-                            elif phase not in ("reverse_braking", "braking") and travel_cm >= 2:
+                            elif phase not in (
+                                "reverse_braking", "braking", "waypoint_wait"
+                            ) and travel_cm >= 2:
                                 predicted_heading = model.orientation
                                 course = atan2(dy, dx)
                                 model_turn = wrap_angle(
@@ -405,7 +439,49 @@ class Controls:
                     )
                     continue
 
-                distance, error, _, _ = target_geometry(position, target, heading)
+                target = targets[waypoint_index]
+                if phase == "waypoint_wait":
+                    if waypoint_wait_until is None:
+                        raise RuntimeError("The waypoint wait deadline was not set.")
+                    wait_remaining = waypoint_wait_until - now
+                    if wait_remaining > 0:
+                        self._set_challenge_status(
+                            "waypoint_wait",
+                            "Stopped at destination 2; waiting 10 seconds before destination 3.",
+                            position=position,
+                            distance_cm=round(
+                                target_geometry(position, target, heading)[0], 1
+                            ),
+                            wait_remaining_seconds=round(wait_remaining, 1),
+                            waypoint=2,
+                            target=target,
+                            targets=targets,
+                        )
+                        continue
+                    waypoint_wait_until = None
+                    phase = "starting"
+                    turn_deadline = None
+                    awaiting_heading_fix = False
+
+                target_distance, _, _, _ = target_geometry(position, target, heading)
+                guidance_target = target
+                if challenge_type == "B" and waypoint_index == 0 and not staging_reached:
+                    stage_distance = hypot(
+                        position[0] - staging_point[0],
+                        position[1] - staging_point[1],
+                    )
+                    stage_passed = (
+                        new_fix and previous_position is not None
+                        and distance_to_segment(
+                            previous_position, position, staging_point
+                        ) <= ARRIVAL_TOLERANCE_CM
+                    )
+                    if stage_distance <= ARRIVAL_TOLERANCE_CM or stage_passed:
+                        staging_reached = True
+                    else:
+                        guidance_target = staging_point
+                _, error, _, _ = target_geometry(position, guidance_target, heading)
+                distance = target_distance
 
                 if phase == "reverse_braking":
                     if reverse_deadline is None:
@@ -464,6 +540,24 @@ class Controls:
                             stopped_fixes = 0
                     if stopped_fixes >= 2:
                         if distance <= ARRIVAL_TOLERANCE_CM:
+                            if challenge_type == "B" and waypoint_index == 0:
+                                waypoint_index = 1
+                                staging_reached = True
+                                phase = "waypoint_wait"
+                                waypoint_wait_until = now + 10
+                                turn_deadline = None
+                                awaiting_heading_fix = False
+                                self._set_challenge_status(
+                                    "waypoint_wait",
+                                    "Stopped at destination 2; waiting 10 seconds before destination 3.",
+                                    position=position,
+                                    distance_cm=round(distance, 1),
+                                    wait_remaining_seconds=10.0,
+                                    waypoint=2,
+                                    target=targets[1],
+                                    targets=targets,
+                                )
+                                continue
                             cancel.set()
                             with self.challenge_drive_lock:
                                 self.halt()
@@ -471,11 +565,12 @@ class Controls:
                             self._restore_challenge_beacon()
                             self._set_challenge_status(
                                 "complete",
-                                "Challenge A complete. KITT is stationary within 30 cm of the destination.",
+                                f"Challenge {challenge_type} complete. KITT is stationary within {ARRIVAL_TOLERANCE_CM} cm of the destination.",
                                 position=position,
                                 distance_cm=round(distance, 1),
                                 speed_mps=round(measured_speed, 2),
                                 target=target,
+                                challenge_type=challenge_type,
                             )
                             return
                         model.velocity = measured_speed
@@ -727,8 +822,16 @@ class Controls:
             if real and action == "challenge-status":
                 return self.challenge_status_snapshot()
             if real and action == "challenge-start":
-                return self.start_challenge(data.get("target"), data.get("input"),
-                                            data.get("geometry"))
+                targets = data.get("targets")
+                if targets is None:
+                    target = data.get("target")
+                    targets = [] if target is None else [target]
+                return self.start_challenge(
+                    targets,
+                    data.get("input"),
+                    data.get("geometry"),
+                    data.get("challenge_type", "A"),
+                )
             if real and action == "challenge-stop":
                 return self.stop_challenge()
             if real and action == "serial-query":

@@ -277,8 +277,12 @@ field.addEventListener("pointerdown", event => {
         return;
     }
     if (!get("challenge-panel").hidden) {
-        if (get("challenge-x").disabled) return;
-        [get("challenge-x").value,get("challenge-y").value] = xy;
+        const type = document.querySelector('input[name="challenge-type"]:checked').value;
+        const suffix = type === "B" && get("challenge-map-target").value === "3" ? "3" : "";
+        const xField = get("challenge-x" + suffix);
+        const yField = get("challenge-y" + suffix);
+        if (xField.disabled) return;
+        [xField.value,yField.value] = xy;
         window.dispatchEvent(new Event("challenge-target-changed"));
         return;
     }

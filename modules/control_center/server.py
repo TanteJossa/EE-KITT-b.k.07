@@ -14,7 +14,7 @@ from .devices import discover
 from .track import PositionTrack, recording_track
 
 
-PORT = 5555
+PORT = 5556
 HERE = Path(__file__).resolve().parent
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),

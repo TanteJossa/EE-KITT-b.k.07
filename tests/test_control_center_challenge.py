@@ -2,15 +2,20 @@ import math
 import unittest
 
 from modules.control_center.challenge import (
+    ARRIVAL_TOLERANCE_CM,
     distance_to_segment,
     heading_from_displacement,
     new_challenge_model,
+    plan_waypoint_approach,
     predict_steering_duration,
     target_geometry,
 )
 
 
 class ChallengeGeometryTests(unittest.TestCase):
+    def test_arrival_tolerance_is_ten_centimeters(self):
+        self.assertEqual(ARRIVAL_TOLERANCE_CM, 10)
+
     def test_heading_probe_has_no_field_edge_restriction(self):
         self.assertIsNone(heading_from_displacement((230, 230), (240, 230)))
         self.assertAlmostEqual(
@@ -23,6 +28,16 @@ class ChallengeGeometryTests(unittest.TestCase):
             distance_to_segment((0, 0), (100, 0), (50, 20)),
             20,
         )
+
+    def test_waypoint_approach_faces_destination_three_and_stays_in_field(self):
+        plan = plan_waypoint_approach((230, 230), (230, 430))
+        self.assertAlmostEqual(plan["heading"], math.pi / 2)
+        self.assertGreaterEqual(plan["staging_distance_cm"], 110)
+        self.assertTrue(all(0 <= coordinate <= 460 for coordinate in plan["staging_point"]))
+
+    def test_waypoint_approach_rejects_insufficient_turning_space(self):
+        with self.assertRaisesRegex(ValueError, "too close to the field edge"):
+            plan_waypoint_approach((20, 230), (40, 230))
 
     def test_target_geometry_reports_heading_and_forward_distance(self):
         distance, error, along, cross = target_geometry((100, 100), (100, 300), 0)

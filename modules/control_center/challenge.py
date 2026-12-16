@@ -1,16 +1,17 @@
 from copy import deepcopy
 from math import atan2, cos, hypot, isfinite, pi, sin
 
-from .motion import advance, model_from
+from .motion import TURN_RADIUS_M, advance, model_from
 
 
 FIELD_SIZE_CM = 460
 HEADING_PROBE_DISTANCE_CM = 20
 BRAKE_TRIGGER_TOLERANCE_CM = 10
-ARRIVAL_TOLERANCE_CM = 30
+ARRIVAL_TOLERANCE_CM = 10
 ALIGNMENT_TOLERANCE_RAD = pi / 30
 CORRECTION_TOLERANCE_RAD = pi / 18
 MODEL_STEP_S = .025
+WAYPOINT_APPROACH_DISTANCE_RADII = 2.25
 
 
 def heading_from_displacement(start, end):
@@ -39,6 +40,48 @@ def distance_to_segment(start, end, point):
     closest_x = start_x + fraction * dx
     closest_y = start_y + fraction * dy
     return hypot(point_x - closest_x, point_y - closest_y)
+
+
+def plan_waypoint_approach(waypoint, destination):
+    target_geometry(waypoint, destination, 0.0)
+    waypoint_x, waypoint_y = map(float, waypoint)
+    destination_x, destination_y = map(float, destination)
+    dx, dy = destination_x - waypoint_x, destination_y - waypoint_y
+    if hypot(dx, dy) <= BRAKE_TRIGGER_TOLERANCE_CM:
+        raise ValueError("Destinations 2 and 3 must be separated by more than 10 cm.")
+
+    heading = atan2(dy, dx)
+    unit_x, unit_y = cos(heading), sin(heading)
+    radius_cm = TURN_RADIUS_M * 100
+    clearance_x = (
+        waypoint_x / unit_x if unit_x > 1e-9
+        else (FIELD_SIZE_CM - waypoint_x) / -unit_x if unit_x < -1e-9
+        else float("inf")
+    )
+    clearance_y = (
+        waypoint_y / unit_y if unit_y > 1e-9
+        else (FIELD_SIZE_CM - waypoint_y) / -unit_y if unit_y < -1e-9
+        else float("inf")
+    )
+    available = min(clearance_x, clearance_y) - 5
+    if available < radius_cm:
+        raise ValueError(
+            "Destination 2 is too close to the field edge for a safe "
+            "110 cm-radius approach toward destination 3."
+        )
+
+    approach_distance = min(
+        WAYPOINT_APPROACH_DISTANCE_RADII * radius_cm, available
+    )
+    staging_point = [
+        waypoint_x - approach_distance * unit_x,
+        waypoint_y - approach_distance * unit_y,
+    ]
+    return {
+        "heading": heading,
+        "staging_point": staging_point,
+        "staging_distance_cm": approach_distance,
+    }
 
 
 def wrap_angle(angle):
