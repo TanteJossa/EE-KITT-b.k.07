@@ -5,28 +5,40 @@ from .motion import advance, model_from
 
 
 FIELD_SIZE_CM = 460
-START_EDGE_TOLERANCE_CM = 50
+HEADING_PROBE_DISTANCE_CM = 20
+BRAKE_TRIGGER_TOLERANCE_CM = 10
 ARRIVAL_TOLERANCE_CM = 30
 ALIGNMENT_TOLERANCE_RAD = pi / 30
 CORRECTION_TOLERANCE_RAD = pi / 18
 MODEL_STEP_S = .025
 
 
-def heading_from_field_edge(position):
-    x, y = map(float, position)
-    if not (isfinite(x) and isfinite(y) and 0 <= x <= FIELD_SIZE_CM and 0 <= y <= FIELD_SIZE_CM):
-        raise ValueError("The starting position must be within the 460 cm field.")
+def heading_from_displacement(start, end):
+    start_x, start_y = map(float, start)
+    end_x, end_y = map(float, end)
+    if not all(map(isfinite, (start_x, start_y, end_x, end_y))):
+        raise ValueError("Probe positions must be finite.")
+    dx, dy = end_x - start_x, end_y - start_y
+    if hypot(dx, dy) < HEADING_PROBE_DISTANCE_CM:
+        return None
+    return atan2(dy, dx)
 
-    edges = [
-        (x, 0.0),
-        (FIELD_SIZE_CM - x, pi),
-        (y, pi / 2),
-        (FIELD_SIZE_CM - y, -pi / 2),
-    ]
-    distance, heading = min(edges, key=lambda edge: edge[0])
-    if distance > START_EDGE_TOLERANCE_CM:
-        raise ValueError("Challenge A must start within 50 cm of a field edge.")
-    return heading
+
+def distance_to_segment(start, end, point):
+    start_x, start_y = map(float, start)
+    end_x, end_y = map(float, end)
+    point_x, point_y = map(float, point)
+    dx, dy = end_x - start_x, end_y - start_y
+    length_squared = dx * dx + dy * dy
+    if length_squared == 0:
+        return hypot(point_x - start_x, point_y - start_y)
+    fraction = max(
+        0.0,
+        min(1.0, ((point_x - start_x) * dx + (point_y - start_y) * dy) / length_squared),
+    )
+    closest_x = start_x + fraction * dx
+    closest_y = start_y + fraction * dy
+    return hypot(point_x - closest_x, point_y - closest_y)
 
 
 def wrap_angle(angle):
@@ -77,25 +89,3 @@ def new_challenge_model(position, heading):
         "target": False,
         "delay": 0.0,
     })
-
-
-def predict_stopping_displacement(model, throttle, steer, latency):
-    if throttle not in (0, 1) or steer not in (-1, 0, 1):
-        raise ValueError("Invalid driving command for stopping prediction.")
-    if not isfinite(latency) or latency < 0:
-        raise ValueError("Stopping prediction latency must be non-negative.")
-
-    forecast = deepcopy(model)
-    start = forecast.position.copy()
-    elapsed = 0.0
-    while elapsed < latency:
-        step = min(MODEL_STEP_S, latency - elapsed)
-        advance(forecast, 1, throttle, steer, step)
-        elapsed += step
-
-    for _ in range(round(30 / MODEL_STEP_S)):
-        advance(forecast, 1, 0, 0, MODEL_STEP_S)
-        if not forecast.active_motor and forecast.velocity <= .02:
-            displacement = (forecast.position - start) * 100
-            return float(displacement[0]), float(displacement[1])
-    raise RuntimeError("The car model could not predict the stopping distance.")

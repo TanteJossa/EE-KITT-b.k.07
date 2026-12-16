@@ -2,7 +2,8 @@ let challengePollInFlight = false;
 let lastChallengeState = "idle";
 
 function challengeActive(state) {
-    return ["starting", "turning", "correcting", "driving", "braking"].includes(state);
+    return ["starting", "probing", "turning", "correcting", "driving",
+        "reverse_braking", "braking"].includes(state);
 }
 
 function challengeTarget() {

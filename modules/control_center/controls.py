@@ -15,11 +15,12 @@ from .motion import advance, integrate, pulse_settings
 from .challenge import (
     ALIGNMENT_TOLERANCE_RAD,
     ARRIVAL_TOLERANCE_CM,
+    BRAKE_TRIGGER_TOLERANCE_CM,
     CORRECTION_TOLERANCE_RAD,
-    heading_from_field_edge,
+    distance_to_segment,
+    heading_from_displacement,
     new_challenge_model,
     predict_steering_duration,
-    predict_stopping_displacement,
     target_geometry,
     wrap_angle,
 )
@@ -29,6 +30,9 @@ from ..module2.recording import load_reference_signal, record_pulses, send_pulse
 from ..module3.calibrate_mics import estimate_microphones, measure_pulses
 from ..module3.grid import travel_samples
 from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
+
+
+REVERSE_BRAKE_DURATION_S = 0.5
 
 
 class Controls:
@@ -202,14 +206,16 @@ class Controls:
         with self.challenge_status_lock:
             status = dict(self.challenge_status)
         if status["state"] in (
-            "starting", "turning", "correcting", "driving", "braking"
+            "starting", "probing", "turning", "correcting", "driving",
+            "reverse_braking", "braking"
         ) and self.challenge_started_at is not None:
             status["elapsed"] = round(monotonic() - self.challenge_started_at, 1)
         return status
 
     def _challenge_is_active(self):
         return self.challenge_status_snapshot()["state"] in (
-            "starting", "turning", "correcting", "driving", "braking"
+            "starting", "probing", "turning", "correcting", "driving",
+            "reverse_braking", "braking"
         )
 
     def start_challenge(self, target, device, geometry=None):
@@ -277,15 +283,19 @@ class Controls:
         latest_fix = None
         last_fix_at = None
         previous_fix = None
+        probe_origin = None
+        probe_started_at = None
         model_heading_at_last_fix = None
         position = None
         heading = None
-        phase = "starting"
+        phase = "probing"
         command_throttle = 0
         command_steer = 0
         turn_deadline = None
         awaiting_heading_fix = False
         steering_prediction = 0.0
+        reverse_deadline = None
+        measured_speed = 0.0
         stopped_fixes = 0
         last_model_update = monotonic()
         try:
@@ -293,14 +303,19 @@ class Controls:
                 now = monotonic()
                 model_elapsed = min(.5, max(.001, now - last_model_update))
                 last_model_update = now
+                model_throttle = 0 if command_throttle < 0 else command_throttle
                 while model_elapsed > 0:
                     step = min(.025, model_elapsed)
-                    advance(model, 1, command_throttle, command_steer, step)
+                    advance(model, 1, model_throttle, command_steer, step)
                     model_elapsed -= step
 
                 tracking = self.track.snapshot()
                 points = tracking["points"]
                 new_fix = False
+                previous_position = (
+                    [float(previous_fix[1]), float(previous_fix[2])]
+                    if previous_fix is not None else None
+                )
                 if points:
                     fix = tuple(points[-1])
                     if fix != latest_fix:
@@ -308,22 +323,36 @@ class Controls:
                         new_fix = True
                         position = [float(fix[1]), float(fix[2])]
                         last_fix_at = monotonic()
-                        if heading is None:
-                            heading = heading_from_field_edge(position)
+                        if previous_fix is None:
+                            probe_origin = position.copy()
                             model.position = np.asarray(position, dtype=float) / 100
-                            model.orientation = heading
                             model.velocity = 0.0
-                            model_heading_at_last_fix = heading
                         else:
                             dx = position[0] - previous_fix[1]
                             dy = position[1] - previous_fix[2]
                             travel_cm = hypot(dx, dy)
                             sample_dt = float(fix[0]) - float(previous_fix[0])
-                            predicted_heading = model.orientation
                             if sample_dt > 0:
-                                measured_speed = min(2.0, travel_cm / (100 * sample_dt))
-                                model.velocity = .65 * model.velocity + .35 * measured_speed
-                            if travel_cm >= 2:
+                                measured_speed = min(
+                                    2.0, travel_cm / (100 * sample_dt)
+                                )
+                                model.velocity = (
+                                    .65 * model.velocity + .35 * measured_speed
+                                )
+                            model.position = np.asarray(position, dtype=float) / 100
+                            if heading is None:
+                                target_geometry(position, target, 0.0)
+                                if probe_origin is None:
+                                    raise RuntimeError("The initial probe position was not captured.")
+                                heading = heading_from_displacement(
+                                    probe_origin, position
+                                )
+                                if heading is not None:
+                                    phase = "starting"
+                                    model.orientation = heading
+                                    model_heading_at_last_fix = heading
+                            elif phase not in ("reverse_braking", "braking") and travel_cm >= 2:
+                                predicted_heading = model.orientation
                                 course = atan2(dy, dx)
                                 model_turn = wrap_angle(
                                     predicted_heading - model_heading_at_last_fix
@@ -333,11 +362,9 @@ class Controls:
                                     predicted_heading
                                     + .65 * wrap_angle(measured_heading - predicted_heading)
                                 )
-                            else:
-                                heading = predicted_heading
-                            model.position = np.asarray(position, dtype=float) / 100
-                            model.orientation = heading
-                            model_heading_at_last_fix = heading
+                            if heading is not None:
+                                model.orientation = heading
+                                model_heading_at_last_fix = heading
                         previous_fix = fix
 
                 if position is None:
@@ -347,7 +374,7 @@ class Controls:
                             message = "No live microphone positions were received."
                         raise RuntimeError(message)
                     self._set_challenge_status(
-                        "starting", "Waiting for the first live position."
+                        "probing", "Waiting for the first live position."
                     )
                     continue
                 if last_fix_at is None or now - last_fix_at > 2:
@@ -355,17 +382,83 @@ class Controls:
                         "Live position updates stopped; KITT was stopped for safety."
                     )
 
-                distance, error, along, _ = target_geometry(position, target, heading)
-                if phase != "braking" and distance <= ARRIVAL_TOLERANCE_CM:
+                if heading is None:
+                    target_geometry(position, target, 0.0)
+                    if probe_started_at is None:
+                        probe_started_at = now
+                    if now - probe_started_at > 2.5:
+                        raise RuntimeError(
+                            "Could not estimate the starting heading from the forward probe."
+                        )
+                    command_throttle, command_steer = 1, 0
+                    self.drive(command_throttle, command_steer)
+                    probe_distance = hypot(
+                        position[0] - probe_origin[0],
+                        position[1] - probe_origin[1],
+                    )
+                    self._set_challenge_status(
+                        "probing",
+                        "Driving straight briefly to estimate the starting heading.",
+                        position=position,
+                        probe_distance_cm=round(probe_distance, 1),
+                        target=target,
+                    )
+                    continue
+
+                distance, error, _, _ = target_geometry(position, target, heading)
+
+                if phase == "reverse_braking":
+                    if reverse_deadline is None:
+                        raise RuntimeError("The reverse-braking deadline was not set.")
+                    if now < reverse_deadline:
+                        command_throttle, command_steer = -1, 0
+                        self.drive(command_throttle, command_steer)
+                        self._set_challenge_status(
+                            "reverse_braking",
+                            "Applying the short reverse-braking pulse.",
+                            position=position,
+                            distance_cm=round(distance, 1),
+                            speed_mps=round(measured_speed, 2),
+                            target=target,
+                        )
+                        continue
+                    self.halt()
+                    command_throttle = command_steer = 0
+                    phase = "braking"
+                    reverse_deadline = None
+                    stopped_fixes = 0
+
+                target_near = distance <= BRAKE_TRIGGER_TOLERANCE_CM
+                target_crossed = (
+                    new_fix and previous_position is not None
+                    and distance_to_segment(previous_position, position, target)
+                    <= BRAKE_TRIGGER_TOLERANCE_CM
+                )
+                if (phase not in ("reverse_braking", "braking")
+                        and (target_near or target_crossed)):
+                    if max(measured_speed, model.velocity) > .08:
+                        phase = "reverse_braking"
+                        reverse_deadline = now + REVERSE_BRAKE_DURATION_S
+                        command_throttle, command_steer = -1, 0
+                        self.drive(command_throttle, command_steer)
+                        self._set_challenge_status(
+                            "reverse_braking",
+                            "Destination reached; applying a "
+                            f"{REVERSE_BRAKE_DURATION_S:.1f}-second reverse-braking pulse.",
+                            position=position,
+                            distance_cm=round(distance, 1),
+                            speed_mps=round(measured_speed, 2),
+                            target=target,
+                        )
+                        continue
                     phase = "braking"
                     command_throttle = command_steer = 0
                     stopped_fixes = 0
-                    with self.challenge_drive_lock:
-                        self.halt()
+                    self.halt()
 
                 if phase == "braking":
                     if new_fix:
-                        if model.velocity <= .06 and not model.active_motor:
+                        if measured_speed <= .08:
                             stopped_fixes += 1
                         else:
                             stopped_fixes = 0
@@ -381,10 +474,11 @@ class Controls:
                                 "Challenge A complete. KITT is stationary within 30 cm of the destination.",
                                 position=position,
                                 distance_cm=round(distance, 1),
-                                speed_mps=round(model.velocity, 2),
+                                speed_mps=round(measured_speed, 2),
                                 target=target,
                             )
                             return
+                        model.velocity = measured_speed
                         phase = "turning" if abs(error) > ALIGNMENT_TOLERANCE_RAD else "driving"
                         turn_deadline = None
                         awaiting_heading_fix = False
@@ -392,10 +486,10 @@ class Controls:
                     else:
                         self._set_challenge_status(
                             "braking",
-                            "Braking and checking that KITT has stopped.",
+                            "Checking that KITT has stopped after braking.",
                             position=position,
                             distance_cm=round(distance, 1),
-                            speed_mps=round(model.velocity, 2),
+                            speed_mps=round(measured_speed, 2),
                             target=target,
                         )
                         continue
@@ -448,48 +542,20 @@ class Controls:
                         phase, message,
                         position=position,
                         distance_cm=round(distance, 1),
-                        speed_mps=round(model.velocity, 2),
+                        speed_mps=round(measured_speed, 2),
                         steering_seconds=round(steering_prediction, 2),
                         target=target,
                     )
                     continue
 
                 command_throttle, command_steer = 1, 0
-                stop_dx, stop_dy = predict_stopping_displacement(
-                    model,
-                    command_throttle,
-                    command_steer,
-                    1 / max(float(self.finder.reprate), .1) + .1,
-                )
-                stopping_distance = hypot(stop_dx, stop_dy)
-                predicted_stop = [position[0] + stop_dx, position[1] + stop_dy]
-                stop_error = hypot(target[0] - predicted_stop[0], target[1] - predicted_stop[1])
-                if (phase == "driving" and along > 0 and model.velocity > .08
-                        and stop_error <= ARRIVAL_TOLERANCE_CM):
-                    phase = "braking"
-                    command_throttle = command_steer = 0
-                    stopped_fixes = 0
-                    with self.challenge_drive_lock:
-                        self.halt()
-                    self._set_challenge_status(
-                        "braking",
-                        "Braking at the model-predicted stopping point.",
-                        position=position,
-                        distance_cm=round(distance, 1),
-                        stopping_distance_cm=round(stopping_distance, 1),
-                        speed_mps=round(model.velocity, 2),
-                        target=target,
-                    )
-                    continue
-
                 self.drive(command_throttle, command_steer)
                 self._set_challenge_status(
                     "driving",
-                    "Driving toward the destination; checking heading and braking distance.",
+                    "Driving toward the destination; checking heading.",
                     position=position,
                     distance_cm=round(distance, 1),
-                    stopping_distance_cm=round(stopping_distance, 1),
-                    speed_mps=round(model.velocity, 2),
+                    speed_mps=round(measured_speed, 2),
                     target=target,
                 )
         except Exception as error:
