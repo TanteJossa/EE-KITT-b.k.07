@@ -1,3 +1,4 @@
+import re
 import time
 
 from serial import Serial
@@ -22,6 +23,14 @@ class KITT:
         self.port = Serial(comport, 115200, rtscts=True)
         time.sleep(0.1)  # Wait for the serial to open
         print(f"Serial port {self.port.port} opened")
+
+    def read_battery(self):
+        self.port.write(b'Sv\n')
+        raw = self.port.read_until(b'\x04').decode('utf-8', errors='ignore')
+        match = re.search(r'VBATT\s*([0-9]+(?:\.[0-9]+)?)', raw)
+        if match:
+            return float(match.group(1))
+        return None
 
     def configure_beacon(self):
         F = self.BEACON_CARRIER_FREQUENCY
