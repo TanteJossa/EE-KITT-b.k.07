@@ -6,7 +6,7 @@ from .motion import TURN_RADIUS_M, advance, model_from
 
 FIELD_SIZE_CM = 460
 HEADING_PROBE_DISTANCE_CM = 20
-BRAKE_TRIGGER_TOLERANCE_CM = 10
+BRAKE_TRIGGER_TOLERANCE_CM = 25
 ARRIVAL_TOLERANCE_CM = 10
 ALIGNMENT_TOLERANCE_RAD = pi / 30
 CORRECTION_TOLERANCE_RAD = pi / 18
@@ -47,7 +47,7 @@ def plan_waypoint_approach(waypoint, destination):
     waypoint_x, waypoint_y = map(float, waypoint)
     destination_x, destination_y = map(float, destination)
     dx, dy = destination_x - waypoint_x, destination_y - waypoint_y
-    if hypot(dx, dy) <= BRAKE_TRIGGER_TOLERANCE_CM:
+    if hypot(dx, dy) <= ARRIVAL_TOLERANCE_CM:
         raise ValueError("Destinations 2 and 3 must be separated by more than 10 cm.")
 
     heading = atan2(dy, dx)

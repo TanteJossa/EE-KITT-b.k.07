@@ -21,7 +21,7 @@ else:
 here we can change the parameters of the beacon signal, if needed change the repetition count. 
 Bit frequency / repetition count = repetition rate 
 '''
-BEACON_CARRIER_FREQUENCY = 15000
+BEACON_CARRIER_FREQUENCY = 7000 #was 15k
 BEACON_BIT_FREQUENCY = 3000
 BEACON_REPETITION_COUNT = 600
 BEACON_CODE = 100

@@ -179,7 +179,7 @@ class Controls:
             raise ValueError("No complete reply from KITT. Check the COM port and try again.")
         return reply[:-1].rstrip(b"\x00").decode("ascii", errors="replace").strip()
 
-    def drive(self, throttle, steer):
+    def drive(self, throttle, steer, correction=False):
         if throttle not in (-1, 0, 1) or steer not in (-1, 0, 1):
             raise ValueError("Invalid driving command.")
         with self.challenge_drive_lock:
@@ -193,7 +193,8 @@ class Controls:
             # print(throttle, steer, self.generation)
             self.timer.daemon = True
             self.timer.start()
-            self.car.set_angle(150 + 50 * steer)
+            steering_amplitude = 30 if correction else 50
+            self.car.set_angle(150 + steering_amplitude * steer)
             self.car.set_speed(150 + 10 * throttle)
 
     def _set_challenge_status(self, state, message, **details):
@@ -632,7 +633,11 @@ class Controls:
                                 f"{steering_prediction:.2f} s."
                             )
                         command_throttle = 1
-                        self.drive(command_throttle, command_steer)
+                        self.drive(
+                            command_throttle,
+                            command_steer,
+                            correction=(phase == "correcting"),
+                        )
                     self._set_challenge_status(
                         phase, message,
                         position=position,

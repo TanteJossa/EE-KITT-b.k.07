@@ -3,6 +3,8 @@ import unittest
 
 from modules.control_center.challenge import (
     ARRIVAL_TOLERANCE_CM,
+    ARRIVAL_TOLERANCE_CM,
+    BRAKE_TRIGGER_TOLERANCE_CM,
     distance_to_segment,
     heading_from_displacement,
     new_challenge_model,
@@ -13,6 +15,10 @@ from modules.control_center.challenge import (
 
 
 class ChallengeGeometryTests(unittest.TestCase):
+    def test_braking_starts_before_the_tight_arrival_tolerance(self):
+        self.assertGreater(BRAKE_TRIGGER_TOLERANCE_CM, ARRIVAL_TOLERANCE_CM)
+        self.assertEqual(ARRIVAL_TOLERANCE_CM, 10)
+
     def test_arrival_tolerance_is_ten_centimeters(self):
         self.assertEqual(ARRIVAL_TOLERANCE_CM, 10)
 
