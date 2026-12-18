@@ -7,7 +7,7 @@ import numpy as np
 from ..module4.dynamics import KITT_Dynamics
 
 
-TURN_RADIUS_M = .85
+TURN_RADIUS_M = 1.10
 
 
 def initial_state(xy):

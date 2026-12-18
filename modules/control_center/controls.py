@@ -52,6 +52,7 @@ class Controls:
         self.challenge_beacon_lock = Lock()
         self.challenge_status_lock = Lock()
         self.challenge_started_at = None
+        self.challenge_type = "A"
         self.challenge_previous_beacon_hz = None
         self.challenge_beacon_changed = False
         self.challenge_status = {
@@ -198,7 +199,13 @@ class Controls:
         elapsed = 0.0
         if self.challenge_started_at is not None:
             elapsed = round(monotonic() - self.challenge_started_at, 1)
-        status = {"state": state, "message": message, "elapsed": elapsed, **details}
+        status = {
+            "state": state,
+            "message": message,
+            "elapsed": elapsed,
+            "challenge_type": self.challenge_type,
+            **details,
+        }
         with self.challenge_status_lock:
             self.challenge_status = status
 
@@ -207,7 +214,7 @@ class Controls:
             status = dict(self.challenge_status)
         if status["state"] in (
             "starting", "probing", "turning", "correcting", "driving",
-            "reverse_braking", "braking"
+            "reverse_braking", "braking", "waypoint_wait"
         ) and self.challenge_started_at is not None:
             status["elapsed"] = round(monotonic() - self.challenge_started_at, 1)
         return status
@@ -215,16 +222,23 @@ class Controls:
     def _challenge_is_active(self):
         return self.challenge_status_snapshot()["state"] in (
             "starting", "probing", "turning", "correcting", "driving",
-            "reverse_braking", "braking"
+            "reverse_braking", "braking", "waypoint_wait"
         )
 
-    def start_challenge(self, target, device, geometry=None):
+    def start_challenge(self, targets, device, geometry=None, challenge_type="A"):
         if not isinstance(device, int) or isinstance(device, bool):
-            raise ValueError("Select a five-channel microphone input before starting Challenge A.")
-        target = np.asarray(target, dtype=float)
-        if (target.shape != (2,) or not np.all(np.isfinite(target))
-                or not np.all((0 <= target) & (target <= 460))):
-            raise ValueError("Enter a destination within the 460 cm field.")
+            raise ValueError("Select a five-channel microphone input before starting the challenge.")
+        if challenge_type not in ("A", "B"):
+            raise ValueError("Choose Challenge A or B.")
+        targets = np.asarray(targets, dtype=float)
+        expected = 1 if challenge_type == "A" else 2
+        if targets.shape == (2,) and challenge_type == "A":
+            targets = targets.reshape(1, 2)
+        if (targets.shape != (expected, 2)
+                or not np.all(np.isfinite(targets))
+                or not np.all((0 <= targets) & (targets <= 460))):
+            raise ValueError("Enter all destinations within the 460 cm field.")
+        target_list = targets.tolist()
         if self.challenge_thread and self.challenge_thread.is_alive():
             raise ValueError("A challenge is already running.")
 
@@ -241,12 +255,15 @@ class Controls:
             raise
         self.challenge_cancel = Event()
         self.challenge_started_at = monotonic()
+        self.challenge_type = challenge_type
         self._set_challenge_status(
-            "starting", "Waiting for a live starting position.", target=target.tolist()
+            "starting",
+            f"Waiting for a live starting position for Challenge {challenge_type}.",
+            targets=target_list,
         )
         self.challenge_thread = Thread(
             target=self._run_challenge_a,
-            args=(target.tolist(), self.challenge_cancel),
+            args=(target_list, challenge_type, self.challenge_cancel),
             daemon=True,
         )
         self.challenge_thread.start()
@@ -278,8 +295,11 @@ class Controls:
             if self.car:
                 self.manual_beacon(previous_beacon_hz)
 
-    def _run_challenge_a(self, target, cancel):
+    def _run_challenge_a(self, targets, challenge_type, cancel):
         model = new_challenge_model([230, 230], pi / 2)
+        waypoint_index = 0
+        target = targets[waypoint_index]
+        waypoint_wait_until = None
         latest_fix = None
         last_fix_at = None
         previous_fix = None
@@ -727,8 +747,15 @@ class Controls:
             if real and action == "challenge-status":
                 return self.challenge_status_snapshot()
             if real and action == "challenge-start":
-                return self.start_challenge(data.get("target"), data.get("input"),
-                                            data.get("geometry"))
+                targets = data.get("targets")
+                if targets is None:
+                    targets = [data.get("target")] if data.get("target") is not None else []
+                return self.start_challenge(
+                    targets,
+                    data.get("input"),
+                    data.get("geometry"),
+                    data.get("challenge_type", "A"),
+                )
             if real and action == "challenge-stop":
                 return self.stop_challenge()
             if real and action == "serial-query":
