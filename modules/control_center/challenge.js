@@ -294,12 +294,9 @@ get("challenge-start").onclick = () => run("Starting challenge…", async () => 
         updateChallengeControls();
         return;
     }
-    const geometry = fittedGeometry || (get("layout").value.toLowerCase() === "fitted"
-        ? calibration.fitted : null);
     const status = await command("challenge-start", {
         challenge_type: route.type,
         targets: route.targets,
-        geometry,
     });
     lastChallengeState = status.state;
     trackingHardware = true;

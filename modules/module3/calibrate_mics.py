@@ -18,7 +18,6 @@ from .localization import (
 
 SPEAKER_HEIGHT = 27
 MIC_BOUNDS = ((-50, 510), (-50, 510), (SPEAKER_HEIGHT, 200))
-WILLEM_DIR = Path(__file__).resolve().parents[2] / "Recordings" / "willem"
 
 
 def anchored_arrivals(car_positions, tdoas, sample_rate, reference_mic):
@@ -164,7 +163,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--live", action="store_true", help="Capture two agreeing pulses at each entered position")
-    mode.add_argument("--willem", action="store_true", help="Fit the four imported CSVs")
     mode.add_argument("--capture", nargs=3, action="append", metavar=("X", "Y", "CSV"))
     parser.add_argument("--reference-mic", nargs=3, type=float, metavar=("X", "Y", "Z"), help="Measured Mic 1 position in cm")
     parser.add_argument("--check", nargs=3, action="append", default=[], metavar=("X", "Y", "CSV"), help="Check a separate known recording")
@@ -183,8 +181,6 @@ def main():
             fit_paths = set()
         else:
             captures = args.capture
-            if args.willem:
-                captures = [(*path.stem.split("_")[1].split("-"), path) for path in sorted(WILLEM_DIR.glob("recording_*.csv"))]
             car_xy = [(float(x), float(y)) for x, y, _ in captures]
             fit_paths = {Path(path).resolve() for _, _, path in captures}
             delays = [measure_pulses(read_recording(path), localizer) for _, _, path in captures]

@@ -22,14 +22,25 @@ Open [localhost:5555](http://localhost:5555) in Chrome. Press Ctrl+C in the term
   corrects both coordinates as new fixes arrive. Large jumps need a second
   consistent fix. For the real car, the first fix places the
   model facing up the field (+Y). It keeps using the model between pulses.
-- **Beacon** — Set the pulse rate and count for **Run burst**, or choose
-  **Run continuously**. **Record test reference** opens a quarter-speed
+- **Beacon** — Choose a 10, 12 or 15 kHz carrier or enter 3001–20000 Hz.
+  Pulse rate controls how often the code repeats. **Sim volume** scales
+  simulated audio from silence to full amplitude. The serial interface has
+  no speaker volume control. Restart a running beacon to apply changes.
+  Real tracking, calibration and challenges use the default 15 kHz carrier.
+  Choose **Run burst** or **Run continuously**. **Record test reference** opens a quarter-speed
   preview. Pick a mic, adjust the start and end in milliseconds, then click
   **Update clip**. **Auto trim** finds the pulse again.
 - **Record audio** — Capture a five-channel WAV and play a quarter-speed
   preview of the strongest mic.
-- **Localization** — Replay the center recording or compare the preset mic
-  positions with the Willem example. The example uses exaggerated offsets.
+- **Load mic positions** — Above the field, select a saved `mic-positions.json`
+  from the control center or the calibration script. The file contains
+  `mic_positions`, five [x, y, z] rows in centimetres, ordered by channel.
+  A JSON array of those rows also works. **Both** overlays the preset and
+  uses the custom array. Choose **Preset** to switch back.
+- **Localization** — The selected array applies to simulated pulses and new
+  tracking and challenge sessions. Click **Listen for pulses** again after
+  changing arrays. The center recording uses the preset. For standalone live
+  tracking, start the server with `--live --mic-layout mic-positions.json`.
 - **Calibrate mics** — Capture pulses at four or more known car positions.
   Spread the points around the field, then click **Fit microphones**.
 

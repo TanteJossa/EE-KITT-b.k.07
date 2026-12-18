@@ -111,11 +111,16 @@
                         <label>
                             Microphones
                             <select id="layout">
-                                <option>Both</option>
                                 <option selected>Preset</option>
-                                <option id="fitted-option" value="Fitted">Willem example</option>
+                                <option id="fitted-option" value="Fitted" disabled>Custom</option>
+                                <option id="both-option" value="Both" disabled>Both (use custom)</option>
                             </select>
                         </label>
+                    </div>
+                    <div class="controls">
+                        <button id="load-mics">Load mic positions</button>
+                        <input id="mic-file" type="file" accept=".json,application/json" hidden>
+                        <span id="mic-source" role="status">Preset array</span>
                     </div>
                     <svg id="map" viewBox="-35 -30 530 520" tabindex="0" role="group" aria-label="Driving field" aria-describedby="drive-help">
                         <defs>
@@ -143,7 +148,7 @@
                     </svg>
                     <p id="drive-help">Focus the field and use arrow keys or WASD. Drag the simulated car, or hold and drag to steer the real car. Hold Shift to drag while calibrating.</p>
                     <div class="legend">
-                        <span class="preset">○ Preset mic</span><span class="fitted">◆ <span id="fit-name">Willem example</span></span><span class="measured">○ Raw fix</span><span class="current">▲ Smoothed car</span><span class="future">● Forecast at equal time intervals</span>
+                        <span class="preset">○ Preset mic</span><span class="fitted" id="custom-key" hidden>◆ Custom mic</span><span class="measured">○ Raw fix</span><span class="current">▲ Smoothed car</span><span class="future">● Forecast at equal time intervals</span>
                     </div>
                     <p id="pointer">Field coordinates in cm · origin at bottom left</p>
                     <output id="pose" aria-live="off"></output>
@@ -153,6 +158,24 @@
 
                     <fieldset id="burst">
                         <legend>Beacon</legend>
+                        <div class="controls">
+                            <label>Carrier profile
+                                <select id="carrier-profile">
+                                    <option value="15000">15 kHz (default)</option>
+                                    <option value="10000">10 kHz</option>
+                                    <option value="12000">12 kHz</option>
+                                    <option value="custom">Custom</option>
+                                </select>
+                            </label>
+                            <label>Carrier (Hz)
+                                <input id="carrier-hz" type="number" min="3001" max="20000" value="15000">
+                            </label>
+                            <label id="sim-volume">Sim volume
+                                <input id="beacon-volume" type="range" min="0" max="100" value="50">
+                                <span id="volume-value">50%</span>
+                            </label>
+                        </div>
+                        <p>Restart to change a running beacon. Live tracking and challenges use the default profile.</p>
                         <div class="controls">
                             <label id="count-label">Pulses
                             <input id="pulse-count" type="number" min="1" max="100" value="10"></label>
@@ -239,7 +262,7 @@
                     </div>
                     <div id="record-panel" hidden>
                         <h2>Record audio</h2>
-                        <p>Save five microphone channels using the selected pulse count and rate. If the beacon is running, capture its current pulses.</p>
+                        <p>Save five microphone channels using the selected pulse count and rate. Stop the real beacon before recording.</p>
                         <button id="record">Capture audio</button>
                         <p><a id="download" hidden>Download WAV</a></p>
                         <div id="record-listen" hidden>
@@ -272,18 +295,6 @@
                         <button id="live" disabled>Show live array</button>
                         <button id="listen" hidden>Listen for pulses</button>
                         <p id="tracking" role="status">Replay uses the preset array at (230, 230) cm.</p>
-                        <h2>Localization error</h2>
-                        <p>Distance from each known car position, in cm. Willem’s four recordings were also used to fit the microphones.</p>
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Car (x, y) cm</th>
-                                    <th>Preset</th>
-                                    <th>Fitted</th>
-                                </tr>
-                            </thead>
-                            <tbody id="errors"></tbody><tfoot id="mean"></tfoot>
-                        </table>
                         <p id="status" role="status"></p>
                     </div>
                     <p id="feedback" role="status">Simulator ready.</p>

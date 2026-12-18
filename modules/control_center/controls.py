@@ -1,5 +1,6 @@
 """Exclusive hardware access and five-channel captures for the control center."""
 import base64
+from functools import lru_cache
 from io import BytesIO
 from math import atan2, hypot, pi
 from threading import Event, Lock, RLock, Thread, Timer, current_thread
@@ -36,6 +37,44 @@ from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRe
 REVERSE_BRAKE_DURATION_S = 0.5
 
 
+def microphone_positions(rows):
+    positions = np.asarray(rows)
+    if (positions.shape != (5, 3) or positions.dtype.kind not in "iuf"
+            or not np.isfinite(positions).all()):
+        raise ValueError("Expected five numeric [x, y, z] microphone positions in cm.")
+    return positions.astype(float)
+
+
+def signal_settings(data):
+    carrier = data.get("carrier_hz", manager.BEACON_CARRIER_FREQUENCY)
+    volume = data.get("volume", 100)
+    if type(carrier) is not int or not manager.BEACON_BIT_FREQUENCY < carrier <= 20000:
+        raise ValueError("Choose a carrier from 3001 to 20000 Hz.")
+    if type(volume) is not int or not 0 <= volume <= 100:
+        raise ValueError("Choose a simulated volume from 0 to 100%.")
+    return carrier, volume
+
+
+def wav_data(samples, rate):
+    audio = BytesIO()
+    wavfile.write(audio, rate, samples.astype(np.float32))
+    return base64.b64encode(audio.getvalue()).decode()
+
+
+@lru_cache(maxsize=8)
+def simulated_finder(rate, carrier, bit_count, geometry):
+    # On-off keying, one 32-bit code word followed by silence.
+    bit = manager.BEACON_BIT_FREQUENCY
+    samples = np.arange(round(rate * bit_count / bit))
+    index = samples * bit // rate
+    code = np.array([int(b) for b in f"{manager.BEACON_CODE:032b}"])
+    pulse = np.zeros(len(samples))
+    active = index < len(code)
+    pulse[active] = code[index[active]] * np.sin(2*np.pi*carrier*samples[active]/rate)
+    return LocalizationCh2ParabolicFastGridNoCutVectorRefine(
+        pulse, rate, bit, bit_count, bit/bit_count, mic_positions=geometry, source_height=27)
+
+
 class Controls:
     def __init__(self, track):
         self.track = track
@@ -46,6 +85,7 @@ class Controls:
         self.car = self.owner = self.timer = None
         self.generation = 0
         self.beacon_hz = None
+        self.burst_timer = None
         self.challenge_thread = None
         self.challenge_cancel = Event()
         # Serialize normal drives, the watchdog timer, and autonomous stop.
@@ -104,6 +144,7 @@ class Controls:
                     self.halt()
 
     def disconnect(self):
+        self.cancel_burst()
         self.stop_challenge()
         if self.car:
             try:
@@ -252,7 +293,8 @@ class Controls:
             raise ValueError("A challenge is already running.")
 
         self.end_tracking()
-        previous_beacon_hz = self.beacon_hz
+        previous_beacon_hz = None if self.burst_timer else self.beacon_hz
+        self.challenge_previous_carrier = self.car.BEACON_CARRIER_FREQUENCY
         default_beacon_hz = manager.BEACON_BIT_FREQUENCY / manager.BEACON_REPETITION_COUNT
         self.manual_beacon(default_beacon_hz)
         self.challenge_previous_beacon_hz = previous_beacon_hz
@@ -303,7 +345,7 @@ class Controls:
             self.challenge_beacon_changed = False
             self.challenge_previous_beacon_hz = None
             if self.car:
-                self.manual_beacon(previous_beacon_hz)
+                self.manual_beacon(previous_beacon_hz, self.challenge_previous_carrier)
 
     def _run_challenge_route(self, targets, challenge_type, approach, cancel):
         model = new_challenge_model([230, 230], pi / 2)
@@ -663,11 +705,23 @@ class Controls:
             finally:
                 self._set_challenge_status("error", str(error), target=target)
 
-    def manual_beacon(self, hz=None):
+    def cancel_burst(self):
+        if self.burst_timer:
+            self.burst_timer.cancel()
+            self.burst_timer = None
+
+    def finish_burst(self):
+        with self.lock:
+            if current_thread() is self.burst_timer and self.car:
+                self.manual_beacon()
+
+    def manual_beacon(self, hz=None, carrier=manager.BEACON_CARRIER_FREQUENCY, pulses=None):
         if self.worker and self.worker.is_alive():
-            raise ValueError("Stop live tracking before changing the beacon.")
+            raise ValueError("Press Stop in Beacon to end tracking before changing the signal.")
+        self.cancel_burst()
         self.car.stop_beacon()
         self.beacon_hz = None
+        self.car.BEACON_CARRIER_FREQUENCY = carrier if hz else manager.BEACON_CARRIER_FREQUENCY
         count = manager.BEACON_REPETITION_COUNT if hz is None else round(manager.BEACON_BIT_FREQUENCY / hz)
         self.car.BEACON_REPETITION_COUNT = count
         # print(hz, count)
@@ -675,26 +729,29 @@ class Controls:
         if hz is not None:
             self.car.start_beacon()
             self.beacon_hz = manager.BEACON_BIT_FREQUENCY / count
-        return {"hz": self.beacon_hz}
+            if pulses:
+                self.burst_timer = Timer((pulses-.5)/self.beacon_hz, self.finish_burst)
+                self.burst_timer.daemon = True
+                self.burst_timer.start()
+        return {"hz": self.beacon_hz, "carrier_hz": self.car.BEACON_CARRIER_FREQUENCY}
 
-    def simulate_audio(self, xy, count, hz):
+    def simulation_finder(self, geometry, carrier, hz):
+        rows = None if geometry is None else tuple(map(tuple, microphone_positions(geometry)))
+        return simulated_finder(self.rate, carrier, round(manager.BEACON_BIT_FREQUENCY/hz), rows)
+
+    def simulate_audio(self, xy, count, hz, geometry=None,
+                       carrier=manager.BEACON_CARRIER_FREQUENCY, volume=100):
         xy = np.asarray(xy, dtype=float)
         if xy.shape != (2,) or not np.all((0 <= xy) & (xy <= 460)):
             raise ValueError("Enter field coordinates between 0 and 460 cm.")
-        delays = travel_samples([*xy, 27], self.finder.mic_positions, self.rate)
-        # print(xy, delays)
-        pulse = self.reference / np.max(np.abs(self.reference))
-        period = round(self.rate / hz)
-        # print(count, hz, period, len(pulse))
-        pulse = np.pad(pulse, (0, max(0, period-len(pulse))))[:period]
-        # channels = []
-        # for t in delays:
-        #     channels.append(np.roll(pulse, round(t)))
-        # return np.tile(np.column_stack(channels), (count, 1))
+        finder = self.simulation_finder(geometry, carrier, hz)
+        delays = travel_samples([*xy, 27], finder.mic_positions, self.rate)
+        pulse = finder.refSignal * (volume / 100)
         return np.tile(np.column_stack([np.roll(pulse, round(t)) for t in delays]), (count, 1))
 
     def reference_test(self, data, real):
         _, hz = pulse_settings(data)
+        carrier, volume = signal_settings(data)
         if real:
             device = data.get("input")
             if not isinstance(device, int):
@@ -702,14 +759,17 @@ class Controls:
             if self.worker and self.worker.is_alive():
                 raise ValueError("Stop live tracking before recording a reference.")
             self.halt()
+            if self.burst_timer:
+                raise ValueError("Wait for the burst to finish before recording a reference.")
             resume = self.beacon_hz
+            previous = self.car.BEACON_CARRIER_FREQUENCY
             try:
-                hz = self.manual_beacon(resume or hz)["hz"]
+                hz = self.manual_beacon(hz, carrier)["hz"]
                 samples = send_pulse_and_record(self.car, device, duration=2, samplerate=self.rate)
             finally:
-                self.manual_beacon(resume)
+                self.manual_beacon(resume, previous)
         else:
-            samples = self.simulate_audio(data.get("xy", [230, 230]), 4, hz)
+            samples = self.simulate_audio(data.get("xy", [230, 230]), 4, hz, data.get("geometry"), carrier, volume)
         capture_id = uuid4().hex
         # print(samples.shape, hz)
         if len(self.reference_captures) >= 4:
@@ -746,7 +806,7 @@ class Controls:
             raise ValueError("No reference pulse detected.")
         center = peaks[len(peaks)//2]*block
         start = min(max(0, center-period//2), len(signal)-period)
-        max_start = (len(signal)-period)*1000/self.rate
+        max_start = (len(signal)-2)*1000/self.rate
         # print(center, start, max_start)
         if data.get("start_ms") is not None:
             ms = float(data["start_ms"])
@@ -756,7 +816,12 @@ class Controls:
             # UI milliseconds -> WAV sample index
             start = round(ms*self.rate/1000)
         # print(channel, start, period)
-        clip = signal[start:start+period]
+        end = start+period
+        if data.get("end_ms") is not None:
+            end = round(float(data["end_ms"])*self.rate/1000)
+        if not start+1 < end <= len(signal):
+            raise ValueError("Choose an end after the start within the recording.")
+        clip = signal[start:end]
         # print(start, period, clip.shape)
         spectrum = np.abs(np.fft.rfft((clip-clip.mean()) * np.hanning(len(clip))))
         # Skip DC -> add 1 to bin index -> Hz
@@ -766,30 +831,44 @@ class Controls:
         intervals = np.diff(peaks)*block/self.rate
         measured = None if not len(intervals) else round(1/np.median(intervals), 2)
         # print(intervals, measured)
-        audio = BytesIO()
-        wavfile.write(audio, self.rate, clip.astype(np.float32))
-        return {"wav": base64.b64encode(audio.getvalue()).decode(), "rate": self.rate,
-                "capture_id": capture_id, "start_ms": start*1000/self.rate, "max_ms": max_start,
-                "dominant_hz": round(dominant), "pulse_hz": measured, "channel": channel+1}
+        return {"wav": wav_data(clip, self.rate), "preview": wav_data(clip, self.rate//4),
+                "rate": self.rate, "capture_id": capture_id, "start_ms": start*1000/self.rate,
+                "end_ms": end*1000/self.rate, "total_ms": len(signal)*1000/self.rate,
+                "max_ms": max_start, "dominant_hz": round(dominant), "pulse_hz": measured,
+                "channel": channel+1}
+
     def capture(self, data, real):
+        carrier, volume = signal_settings(data)
+        measure = data["action"] == "measure"
+        count, hz = pulse_settings(data)
+        finder = self.finder
         if real:
+            device = data.get("input")
+            if type(device) is not int:
+                raise ValueError("Select a five-channel audio input.")
             self.halt()
             self.end_tracking()
-            device = data.get("input")
-            if not isinstance(device, int):
-                raise ValueError("Select a five-channel audio input.")
-            samples = send_pulse_and_record(self.car, device, duration=1, samplerate=self.rate)
+            try:
+                if not measure:
+                    self.car.BEACON_CARRIER_FREQUENCY = carrier
+                    self.car.BEACON_REPETITION_COUNT = round(manager.BEACON_BIT_FREQUENCY/hz)
+                    self.car.configure_beacon()
+                samples = send_pulse_and_record(self.car, device, duration=1, samplerate=self.rate)
+            finally:
+                if not measure:
+                    self.manual_beacon()
         else:
-            count, hz = pulse_settings(data) if data["action"] == "record" else (2, 5)
             if count / hz > 15:
                 raise ValueError("For WAV capture choose a burst of 15 seconds or less.")
-            samples = self.simulate_audio(data["xy"], count, hz)
-            # print(count, hz, samples.shape)
-        if data["action"] == "measure":
-            return {"delays": measure_pulses(samples, self.finder, two_pulses=True).tolist()}
-        audio = BytesIO()
-        wavfile.write(audio, self.rate, samples.astype(np.float32))
-        return {"wav": base64.b64encode(audio.getvalue()).decode(), "seconds": len(samples)/self.rate}
+            geometry = data.get("geometry")
+            samples = self.simulate_audio(data["xy"], count, hz, geometry, carrier, volume)
+            if measure:
+                finder = self.simulation_finder(geometry, carrier, hz)
+        if measure:
+            return {"delays": measure_pulses(samples, finder, two_pulses=True).tolist()}
+        channel = int(np.argmax(np.max(np.abs(samples),axis=0)))
+        return {"wav": wav_data(samples, self.rate), "seconds": len(samples)/self.rate,
+                "channel": channel+1, "preview": wav_data(samples[:,channel], self.rate//4)}
 
     def command(self, data):
         action = data["action"]
@@ -803,10 +882,15 @@ class Controls:
             result = integrate(data["state"], data["throttle"], data["steer"], dt, horizon)
             # print(dt, horizon, result.get('acceleration'))
             if data.get("sample"):
-                arrivals = travel_samples([*result["state"]["xy"], 27], self.finder.mic_positions, self.rate)
-                window = np.column_stack([np.roll(self.reference, round(t)) for t in arrivals])
+                carrier, volume = signal_settings(data)
+                if volume == 0:
+                    result["measurement"] = None
+                    return result
+                finder = self.simulation_finder(data.get("geometry"), carrier, pulse_settings(data)[1])
+                arrivals = travel_samples([*result["state"]["xy"], 27], finder.mic_positions, self.rate)
+                window = np.column_stack([np.roll(finder.refSignal * (volume/100), round(t)) for t in arrivals])
                 # print(arrivals, window.shape)
-                result["measurement"] = self.finder.locate(window)
+                result["measurement"] = finder.locate(window)
             return result
         if action == "fit":
             xy, delays = data["positions"], data["delays"]
@@ -841,9 +925,15 @@ class Controls:
                 if self._challenge_is_active():
                     raise ValueError("Stop Challenge A before sending a serial command.")
                 return self.serial_query(data.get("query"))
-            if real and action in ("beacon-on", "beacon-off"):
-                hz = pulse_settings(data)[1] if action == "beacon-on" else None
-                return self.manual_beacon(hz)
+            if real and action == "beacon-off":
+                if self._challenge_is_active():
+                    raise ValueError("Stop the challenge before stopping its beacon.")
+                self.end_tracking()
+                return self.manual_beacon()
+            if real and action in ("beacon-on", "beacon-burst"):
+                pulses, hz = pulse_settings(data)
+                carrier, _ = signal_settings(data)
+                return self.manual_beacon(hz, carrier, pulses if action == "beacon-burst" else None)
             if action == "reference":
                 return self.reference_test(data, real)
             if real and self.beacon_hz and action in ("record", "measure", "track"):

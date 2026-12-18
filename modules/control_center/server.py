@@ -9,7 +9,7 @@ from threading import Thread
 
 #import KITT_Simulator.array_geometry
 from KITT_Simulator.array_geometry import MIC_POSITIONS
-from .controls import Controls
+from .controls import Controls, microphone_positions
 from .devices import discover
 from .track import PositionTrack, recording_track
 
@@ -18,7 +18,6 @@ PORT = 5555
 HERE = Path(__file__).resolve().parent
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
-    "/calibration.json": ("calibration.json", "application/json"),
     "/motion.js": ("motion.js", "text/javascript; charset=utf-8"),
     "/console.js": ("console.js", "text/javascript; charset=utf-8"),
     "/challenge.js": ("challenge.js", "text/javascript; charset=utf-8"),
@@ -111,14 +110,21 @@ def main():
     parser.add_argument("--port", type=int, choices=[PORT], default=PORT,
                         help="Fixed local control center port")
     parser.add_argument("--live", action="store_true", help="Connect the car beacon and microphone array")
-    parser.add_argument("--mic-layout", choices=["preset", "fitted"], default="preset")
+    parser.add_argument("--mic-layout", default="preset", metavar="FILE",
+                        help="Five microphone positions from a calibration JSON file")
     args = parser.parse_args()
-    # print(args.port, args.live, args.mic_layout)
-    # utf-8-sig skips the BOM if present.
-    layouts = json.loads((HERE / "calibration.json").read_text(encoding="utf-8-sig"))
-    # Preset layout only
-    # preview = layouts['preset']
-    # print(len(preview), preview[0])
+    layouts = {"preset": MIC_POSITIONS.tolist()}
+    layout = "preset"
+    if args.mic_layout != "preset":
+        path = Path(args.mic_layout)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            positions = data.get("mic_positions") if isinstance(data, dict) else data
+            layouts["fitted"] = microphone_positions(positions).tolist()
+        except (OSError, ValueError, TypeError) as error:
+            parser.error(str(error))
+        layouts["name"] = path.name
+        layout = "fitted"
     try:
         listener = ControlCenterServer(("127.0.0.1", PORT), ControlCenterHandler)
         # print(listener.server_address, PORT)
@@ -126,7 +132,6 @@ def main():
         parser.exit(1, f"Cannot open port {PORT}: {error}. Check http://127.0.0.1:{PORT}/\n")
     with listener as server:
         server.track = PositionTrack()
-        layouts["preset"] = MIC_POSITIONS.tolist()
         server.layouts = layouts
 
         # All tabs share one car controller.
@@ -135,7 +140,7 @@ def main():
         # print(args.mic_layout, len(server.replay))
         server.status = {
             "live": args.live,
-            "mic_layout": args.mic_layout,
+            "mic_layout": layouts.get("name", "preset"),
             "field_size_cm": 460,
             "position_cm": {"x": 196.5, "y": 191.5},
             "connection": "Offline",
@@ -148,7 +153,7 @@ def main():
                 worker = Thread(target=server.serve_forever)
                 worker.start()
                 try:
-                    Manager(mic_positions=layouts[args.mic_layout], source_height=27).run(
+                    Manager(mic_positions=layouts[layout], source_height=27).run(
                         on_position=server.track.append
                     )
                 finally:

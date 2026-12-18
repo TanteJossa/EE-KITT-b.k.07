@@ -4,7 +4,28 @@ const feedback = text => { get("feedback").textContent = text; };
 let token = sessionStorage.getItem("kitt-control") || "";
 let positions = [], delays = [];
 let busy = false, sending = false, moving = false;
-let originalLayout, fittedGeometry;
+get("load-mics").onclick = () => get("mic-file").click();
+get("mic-file").onchange = event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    return run("Loading microphone positions…", async () => {
+        let data;
+        try {
+            data = JSON.parse((await file.text()).replace(/^\uFEFF/, ""));
+        } catch {
+            throw new Error("Choose a valid microphone positions JSON file.");
+        }
+        const rows = data?.mic_positions ?? data;
+        if (!Array.isArray(rows) || rows.length !== 5 || !rows.every(row =>
+            Array.isArray(row) && row.length === 3 && row.every(Number.isFinite))) {
+            throw new Error("Expected five numeric [x, y, z] positions in cm, in channel order.");
+        }
+        useGeometry(rows, file.name);
+        get("geometry").hidden = true;
+        feedback("Loaded five microphones. Restart listening to apply changes to an active live array.");
+    });
+};
 async function command(action, fields = {}) {
     // Empty = no mic. "0" = first device.
     const input = get("input").value;
@@ -12,7 +33,7 @@ async function command(action, fields = {}) {
     const response = await fetch("/api/control", {
         method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({action, mode:mode.value, token, input:input ? Number(input) : null,
-            geometry:fittedGeometry, ...fields})
+            geometry:selectedGeometry(), ...fields})
     });
     const data = await response.json();
     // console.log(action, response.status);
@@ -39,6 +60,7 @@ function buttons() {
     get("scan").disabled = busy;
     mode.disabled = busy;
     get("clear").disabled = busy;
+    get("load-mics").disabled = get("layout").disabled = busy;
     get("reset").hidden = real;
 }
 
@@ -115,8 +137,7 @@ get("connect").onclick = () => run("Updating connection…", async () => {
 
         // Firmware reply = car answered.
         const result = await command("connect", {port:get("port").value});
-        get("beacon-config").hidden = false;
-        get("beacon-config").textContent = "Configured carrier "+result.carrier_hz+" Hz · bit rate "+result.bit_hz+" bit/s";
+        get("beacon-config").hidden = true;
         token = result.token;
         sessionStorage.setItem("kitt-control", token);
         liveTrack();
@@ -126,14 +147,8 @@ get("connect").onclick = () => run("Updating connection…", async () => {
 });
 
 function clearMeasurements() {
-    positions = []; delays = []; fittedGeometry = null;
-    // console.log(positions.length, delays.length);
+    positions = []; delays = [];
     get("points").replaceChildren();
-    get("geometry").hidden = true;
-    get("fit-name").textContent = get("fitted-option").textContent = "Willem example";
-    get("layout").value = "Preset";
-    if (calibration) microphones();
-    if (originalLayout) { calibration.fitted = originalLayout; microphones(); }
 }
 
 mode.onchange = () => run("Switching vehicle…", async () => {
@@ -243,12 +258,7 @@ get("clear").onclick = () => { clearMeasurements(); buttons(); feedback("Calibra
 get("fit").onclick = () => run("Fitting five microphone positions…", async () => {
     const result = await command("fit", {positions,delays});
     // console.log(positions, result.mic_positions, result.rms_samples);
-    originalLayout ??= calibration.fitted;
-    fittedGeometry = result.mic_positions;
-    // console.log(positions.length, fittedGeometry);
-    calibration.fitted = fittedGeometry;
-    get("fit-name").textContent = get("fitted-option").textContent = "Session fit";
-    get("layout").value = "Both"; microphones();
+    useGeometry(result.mic_positions, "Session fit", "Both");
     download("geometry", new Blob([JSON.stringify(result,null,2)], {type:"application/json"}), "mic-positions.json");
     feedback("Fit displayed on the map. RMS timing residuals (samples) · "+result.rms_samples.join(", "));
 });

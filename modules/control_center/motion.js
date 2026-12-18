@@ -10,6 +10,23 @@ let revision = 0, lastTick = performance.now(), simTime = 0;
 let pulseTotal, pulseRate, emitted, nextPulse;
 let selectedVehicle = mode.value;
 let beaconDone;
+let activeSignal;
+const carrier = get("carrier-hz");
+const profile = get("carrier-profile");
+const volume = get("beacon-volume");
+profile.onchange = () => {
+    if (profile.value === "custom") { carrier.focus(); carrier.select(); }
+    else carrier.value = profile.value;
+};
+carrier.oninput = () => {
+    profile.value = ["10000","12000","15000"].includes(carrier.value) ? carrier.value : "custom";
+};
+volume.oninput = () => { get("volume-value").textContent = volume.value + "%"; };
+function showVolume() {
+    get("sim-volume").hidden = mode.value !== "sim";
+}
+mode.addEventListener("change", showVolume);
+showVolume();
 
 function beaconSettings(single=false) {
     const count = single ? 1 : get("pulse-count").valueAsNumber, hz = get("pulse-hz").valueAsNumber;
@@ -17,10 +34,14 @@ function beaconSettings(single=false) {
     if (!Number.isInteger(count) || count < 1 || count > 100 || !(hz >= 1 && hz <= 10))
         throw new Error("Choose 1–100 pulses at 1–10 Hz.");
     // console.log(count, hz);
-    return {count,hz};
+    const carrier_hz = carrier.valueAsNumber;
+    if (!Number.isInteger(carrier_hz) || carrier_hz <= 3000 || carrier_hz > 20000)
+        throw new Error("Choose a carrier from 3001 to 20000 Hz.");
+    return {count,hz,carrier_hz,volume:volume.valueAsNumber};
 }
 
-function beginBurst({count,hz}, continuous=false) {
+function beginBurst({count,hz,carrier_hz,volume}, continuous=false) {
+    activeSignal = {carrier_hz, volume, hz};
     pulseTotal=continuous ? Infinity : count; pulseRate=hz; emitted=0; nextPulse=simTime;
     revision++;
     showPulseCount();
@@ -28,7 +49,7 @@ function beginBurst({count,hz}, continuous=false) {
 
 function captureBeacon(settings) {
     if (mode.value !== "sim") return settings;
-    if (pulseTotal === Infinity) return {...settings,hz:pulseRate};
+    if (pulseTotal === Infinity) return {...settings,...activeSignal};
     beginBurst(settings);
     return settings;
 }
@@ -43,8 +64,12 @@ function sendBeacon(continuous) {
         const settings = beaconSettings(continuous);
         if (mode.value === "sim") {
             beginBurst(settings, continuous);
+            get("beacon-config").hidden = false;
+            get("beacon-config").textContent = settings.carrier_hz+" Hz at "+settings.volume+"%";
         } else {
-            const {hz} = await command(continuous ? "beacon-on" : "beacon-burst", settings);
+            const {hz,carrier_hz} = await command(continuous ? "beacon-on" : "beacon-burst", settings);
+            get("beacon-config").hidden = false;
+            get("beacon-config").textContent = "Carrier "+carrier_hz+" Hz · 3000 bit/s";
             clearTimeout(beaconDone);
             get("pulse-progress").textContent = (continuous ? "Transmitting continuously" :
                 "Timed burst · "+settings.count+" pulses") + " · "+hz.toFixed(2)+" Hz";
@@ -64,6 +89,7 @@ get("stop-beacon").onclick = async () => {
     try {
         if (mode.value === "real") await command("beacon-off");
         clearTimeout(beaconDone);
+        get("beacon-config").hidden = true;
         pulseTotal=emitted;
         revision++;
         get("pulse-progress").textContent = "Beacon stopped.";
@@ -120,6 +146,7 @@ function clearMotion() {
     get("car").style.display = motion ? "" : "none";
     if (changedVehicle) {
         clearTimeout(beaconDone);
+        get("beacon-config").hidden = true;
         referenceId=null; get("ref-apply").disabled=get("ref-auto").disabled=true;
         get("ref-start").value=get("ref-end").value="";
         clearPreview("ref");
@@ -254,7 +281,7 @@ async function tick() {
             const step=pending ? Math.min(remaining,Math.max(.00001,nextPulse-simTime)) : remaining;
             const sample=pending && simTime+step>=nextPulse-1e-8;
             // console.log(simTime, nextPulse, step, sample);
-            const result=await command("motion",{state:motion,dt:step,horizon:Number(get("horizon").value),throttle,steer,sample});
+            const result=await command("motion",{state:motion,dt:step,horizon:Number(get("horizon").value),throttle,steer,sample,...(sample ? activeSignal : {})});
             // console.log(step, result.state.xy);
             if (version!==revision) return;
             if (!sim) {
@@ -267,7 +294,7 @@ async function tick() {
                 simTime+=step;
                 [x,y]=motion.xy;
                 if (sample) {
-                    measurePosition(result.measurement);
+                    if (result.measurement) measurePosition(result.measurement);
                     emitted++;
                     // console.log(emitted, simTime, pulseRate);
                     nextPulse += 1 / pulseRate;

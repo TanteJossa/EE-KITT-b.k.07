@@ -8,7 +8,20 @@ const directions = {
     ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right",
 };
 
-let calibration;
+const calibration = {preset:[], fitted:null};
+let customName = "";
+
+function selectedGeometry() {
+    return get("layout").value === "Preset" ? null : calibration.fitted;
+}
+
+function useGeometry(positions, name, layout = "Fitted") {
+    calibration.fitted = positions;
+    customName = name;
+    get("fitted-option").disabled = get("both-option").disabled = false;
+    get("layout").value = layout;
+    microphones();
+}
 let x, y, angle;
 
 function drawCar() {
@@ -65,9 +78,11 @@ function svg(tag, attributes) {
 function microphones() {
     const layer = get("mics");
     layer.replaceChildren();
+    get("custom-key").hidden = !selectedGeometry();
+    get("mic-source").textContent = selectedGeometry() ? customName : "Preset array";
     for (const layout of ["preset", "fitted"]) {
         if (!["both", layout].includes(get("layout").value.toLowerCase())) continue;
-        calibration[layout].forEach(([mx, my, mz], index) => {
+        calibration[layout]?.forEach(([mx, my, mz], index) => {
             // Field y goes up. SVG y goes down.
             const group = svg("g", {transform: `translate(${mx} ${size-my})`});
             // console.log(index, mx, my, mz);
@@ -85,27 +100,13 @@ function microphones() {
     }
 }
 
-function row(parent, label, values) {
-    const tr = document.createElement("tr");
-    // console.log(label, values);
-    for (const value of [label, ...values.map(n => n.toFixed(1))]) {
-        tr.insertCell().textContent = value;
-    }
-    get(parent).append(tr);
-}
+get("layout").onchange = microphones;
 
 async function loadCalibration() {
-    const response = await fetch("/calibration.json");
-    // console.log(response.status, response.ok);
-    if (!response.ok) throw new Error();
-    calibration = await response.json();
-    microphones();
-    get("layout").onchange = microphones;
-    // errors_cm[layout][recording] -> one recording per row
-    const {positions, errors_cm} = calibration;
-    // console.log(positions, errors_cm);
-    positions.forEach((point, i) => row("errors", point.join(", "), errors_cm.map(group => group[i])));
-    row("mean", "Mean", errors_cm.map(group => group.reduce((a,b) => a+b, 0) / group.length));
+    const layouts = await readJson("/calibration.json");
+    calibration.preset = layouts.preset;
+    if (layouts.fitted && !calibration.fitted) useGeometry(layouts.fitted, layouts.name);
+    else microphones();
 }
 
 get("grid").onchange = grid;
