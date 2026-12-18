@@ -18,8 +18,9 @@ Open [localhost:5555](http://localhost:5555) in Chrome. Press Ctrl+C in the term
 
 - **Drive** — Leave it on **Simulated car**. Click the field, then use the arrow
   keys or WASD. You can also drag the car to a different spot. The purple ring
-  shows the latest raw fix. The green car uses model speed and steering, and
-  drifts sideways toward the fix. For the real car, the first fix places the
+  shows the latest raw fix. The green car follows the driving model and smoothly
+  corrects both coordinates as new fixes arrive. Large jumps need a second
+  consistent fix. For the real car, the first fix places the
   model facing up the field (+Y). It keeps using the model between pulses.
 - **Beacon** — Set the pulse rate and count for **Run burst**, or choose
   **Run continuously**. **Record test reference** opens a quarter-speed

@@ -2,6 +2,7 @@
 
 from collections import deque
 from threading import Lock
+from time import monotonic
 
 
 class PositionTrack:
@@ -9,19 +10,22 @@ class PositionTrack:
         # Keep last 150 dots for the board.
         self.points = deque(maxlen=150)
         self.lock = Lock()
+        self.latest_at = None
         self.message = "Waiting for a pulse"
         # print(self.points.maxlen, self.message)
 
     def append(self, seconds, position):
         with self.lock:
             # print(seconds, position)
+            self.latest_at = monotonic()
             self.points.append([round(seconds, 3), *map(float, position)])
             # print(len(self.points), self.points[-1])
 
     def snapshot(self):
         with self.lock:
             # Lock -> copy points before the next fix.
-            return {"points": list(self.points), "message": self.message}
+            age = monotonic() - self.latest_at if self.points else None
+            return {"points": list(self.points), "message": self.message, "age_s": age}
 
 
 def recording_track():

@@ -168,11 +168,14 @@ async function liveTrack() {
     async function update() {
         if (run !== trackingRun) return;
         try {
-            const {points, message} = await readJson("/api/track");
+            const requested = performance.now();
+            const {points, message, age_s} = await readJson("/api/track");
             // console.log(run, points.length, message);
             if (run !== trackingRun) return;
             plotPoints(points);
-            window.dispatchEvent(new CustomEvent("array-observations", {detail:points}));
+            // Approximate the server snapshot time by the request midpoint.
+            const at = (requested + performance.now()) / 2 - 1000 * age_s;
+            window.dispatchEvent(new CustomEvent("array-observations", {detail:{points, at}}));
             const last = points.at(-1);
             get("tracking").textContent = last
                 ? `Live array · latest at ${last[0]} s · (${last[1]}, ${last[2]}) cm`

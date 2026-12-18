@@ -2,7 +2,9 @@ const freshPose = xy => ({xy, heading:Math.PI/2, speed:0, direction:1, active:fa
 let simChallengeTimer = null;
 let motion = freshPose([x,y]);
 let simOffset = [0,0];
-let lateralError = [0,0];
+let correction = [0,0], pendingFix = null, suspectFix = null;
+const travel = [];
+const maxFixAge = 1200; // milliseconds
 let measured = null, observationTime = null, latestArray = null;
 let revision = 0, lastTick = performance.now(), simTime = 0;
 let pulseTotal, pulseRate, emitted, nextPulse;
@@ -108,7 +110,9 @@ function clearMotion() {
     // console.log(changedVehicle, selectedVehicle);
     measured = observationTime = latestArray = null;
     simOffset = [0,0];
-    lateralError = [0,0];
+    correction = [0,0];
+    pendingFix = suspectFix = null;
+    travel.length = 0;
     lastTick = performance.now();
     get("motion-marks").replaceChildren();
     get("raw-fix").setAttribute("visibility","hidden");
@@ -135,54 +139,63 @@ function clearMotion() {
 window.addEventListener("car-placed",clearMotion);
 mode.addEventListener("change",clearMotion);
 
-const leftOf = heading => [-Math.sin(heading), Math.cos(heading)];
 const boundPosition = value => Math.max(0, Math.min(size, value));
 
-function measurePosition(xy) {
+function measurePosition(xy, at = performance.now()) {
     measured = xy;
-    observationTime = performance.now();
+    observationTime = at;
     const marker = get("raw-fix");
     marker.setAttribute("cx", xy[0]);
     marker.setAttribute("cy", size-xy[1]);
     marker.setAttribute("visibility", "visible");
     get("measured").textContent = formatXY(xy);
-    // Keep only the error across the car. Throttle and steering set speed and heading.
-    const side = leftOf(motion.heading);
-    const [x,y] = motion.xy.map((n,i) => boundPosition(n+simOffset[i]));
-    const distance = (xy[0]-x)*side[0] + (xy[1]-y)*side[1];
-    lateralError = side.map(n => n*distance);
+    pendingFix = {xy, at};
 }
 
 window.addEventListener("array-observations", event => {
     if (mode.value !== "real") return;
-    const last = event.detail.at(-1);
-    if (!last || (latestArray && last[0] === latestArray[0])) return;
+    const {points, at} = event.detail;
+    const last = points.at(-1);
+    if (!last || !last.every(Number.isFinite) || performance.now()-at > maxFixAge) return;
+    if (latestArray && last[0] === latestArray[0]) return;
     const xy = last.slice(1);
     if (!motion) motion = freshPose(xy);
     latestArray = last;
-    measurePosition(xy);
+    measurePosition(xy, at);
 });
 
-function driftSideways(result, dt, sim) {
-    const side = leftOf(result.state.heading);
-    const distance = lateralError[0]*side[0] + lateralError[1]*side[1];
-    // Ease toward the fix, with at most 25 cm of sideways travel per second.
-    const limit = 25*dt;
-    const step = Math.max(-limit, Math.min(limit, distance*(1-Math.exp(-dt/.75))));
+function positionError(fix, center) {
+    // Bring a delayed microphone fix forward using only model travel.
+    // Including earlier corrections here would count the same error twice.
+    const delta = fix.xy.map((n,i) => n-center[i]);
+    for (const {end, duration, displacement} of travel) {
+        const fraction = Math.max(0, Math.min(1, (end-fix.at)/duration));
+        for (let i=0; i<2; i++) delta[i] += fraction*displacement[i];
+    }
+    return delta;
+}
+
+function correctPosition(result, dt, sim) {
     const xy = result.state.xy;
     const center = xy.map((n,i) => boundPosition(n+simOffset[i]));
-    // At an edge shorten the whole sideways step so it stays perpendicular.
-    const shift = side.map(n => n*step);
-    const fraction = Math.min(1, ...shift.map((n,i) => {
-        if (n > 1e-8) return (size-center[i])/n;
-        if (n < -1e-8) return -center[i]/n;
-        return 1;
-    }));
-    const moved = shift.map(n => n*fraction);
-    lateralError = lateralError.map((n,i) => n-moved[i]);
-    const offset = center.map((n,i) => n+moved[i]-xy[i]);
+    const now = performance.now();
+    if (pendingFix && now-pendingFix.at <= maxFixAge) {
+        const error = positionError(pendingFix, center);
+        // Ignore small jitter. Require a second consistent fix for a large jump.
+        const distance = Math.hypot(...error);
+        const confirmed = suspectFix && pendingFix.at-suspectFix.at <= maxFixAge
+            && Math.hypot(...error.map((n,i) => n-suspectFix.error[i])) < 20;
+        suspectFix = distance > 45 ? {at:pendingFix.at, error} : null;
+        correction = distance < 1 || (suspectFix && !confirmed) ? [0,0] : error;
+    }
+    pendingFix = null;
+    if (now-observationTime > maxFixAge) correction = [0,0];
+    // Ease a fixed field-space error away while the car keeps driving.
+    const gain = Math.min(1-Math.exp(-dt/.22), 90*dt/Math.max(1,Math.hypot(...correction)));
+    const offset = center.map((n,i) => boundPosition(n+gain*correction[i])-xy[i]);
+    correction = correction.map(n => n*(1-gain));
     result.path = result.path.map(point => point.map((n,i) => boundPosition(n+offset[i])));
-    // Leave the simulator's true position available for generating audio.
+    // Simulated audio must still be generated from the true vehicle pose.
     if (sim) simOffset = offset;
     else result.state.xy = result.path[0];
 }
@@ -213,7 +226,7 @@ function renderMotion(result) {
     get("car").removeAttribute("hidden");
     get("car").setAttribute("transform",`translate(${now[0]} ${size-now[1]}) rotate(${-degrees})`);
     const source = mode.value==="sim" ? "Simulator" :
-        performance.now()-observationTime > 1200 ? "Model only · last fix is stale" : "Motion model";
+        performance.now()-observationTime > maxFixAge ? "Model only · last fix is stale" : "Motion model";
     get("pose").textContent = source+" · "+formatXY(now)+" cm";
 }
 
@@ -244,6 +257,11 @@ async function tick() {
             const result=await command("motion",{state:motion,dt:step,horizon:Number(get("horizon").value),throttle,steer,sample});
             // console.log(step, result.state.xy);
             if (version!==revision) return;
+            if (!sim) {
+                travel.push({end:now, duration:step*1000,
+                    displacement:result.state.xy.map((n,i) => n-motion.xy[i])});
+                while (travel.length && travel[0].end < now-maxFixAge) travel.shift();
+            }
             motion=result.state;
             if (sim) {
                 simTime+=step;
@@ -256,8 +274,7 @@ async function tick() {
                     showPulseCount();
                 }
             }
-            const freshFix = measured && performance.now()-observationTime <= 1200;
-            driftSideways(result, freshFix ? step : 0, sim);
+            correctPosition(result, step, sim);
             renderMotion(result);
             remaining-=step;
         }
