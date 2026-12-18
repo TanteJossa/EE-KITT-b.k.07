@@ -425,7 +425,28 @@ class Controls:
                     )
                     continue
 
+                target = targets[waypoint_index]
                 distance, error, _, _ = target_geometry(position, target, heading)
+
+                if phase == "waypoint_wait":
+                    if waypoint_wait_until is None:
+                        raise RuntimeError("The waypoint wait deadline was not set.")
+                    remaining = waypoint_wait_until - now
+                    if remaining > 0:
+                        self._set_challenge_status(
+                            "waypoint_wait",
+                            "Stopped at destination 2; waiting 10 seconds before destination 3.",
+                            position=position,
+                            distance_cm=round(distance, 1),
+                            wait_remaining_seconds=round(remaining, 1),
+                            waypoint=2,
+                            targets=targets,
+                        )
+                        continue
+                    waypoint_wait_until = None
+                    phase = "starting"
+                    turn_deadline = None
+                    awaiting_heading_fix = False
 
                 if phase == "reverse_braking":
                     if reverse_deadline is None:
@@ -484,6 +505,23 @@ class Controls:
                             stopped_fixes = 0
                     if stopped_fixes >= 2:
                         if distance <= ARRIVAL_TOLERANCE_CM:
+                            if challenge_type == "B" and waypoint_index == 0:
+                                waypoint_index = 1
+                                target = targets[1]
+                                phase = "waypoint_wait"
+                                waypoint_wait_until = now + 10
+                                turn_deadline = None
+                                awaiting_heading_fix = False
+                                self._set_challenge_status(
+                                    "waypoint_wait",
+                                    "Stopped at destination 2; waiting 10 seconds before destination 3.",
+                                    position=position,
+                                    distance_cm=round(distance, 1),
+                                    wait_remaining_seconds=10.0,
+                                    waypoint=2,
+                                    targets=targets,
+                                )
+                                continue
                             cancel.set()
                             with self.challenge_drive_lock:
                                 self.halt()
@@ -491,7 +529,8 @@ class Controls:
                             self._restore_challenge_beacon()
                             self._set_challenge_status(
                                 "complete",
-                                "Challenge A complete. KITT is stationary within 30 cm of the destination.",
+                                f"Challenge {challenge_type} complete. KITT is stationary within "
+                                f"{ARRIVAL_TOLERANCE_CM} cm of the destination.",
                                 position=position,
                                 distance_cm=round(distance, 1),
                                 speed_mps=round(measured_speed, 2),
