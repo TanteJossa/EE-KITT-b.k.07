@@ -283,7 +283,13 @@ field.addEventListener("pointerdown", event => {
         pointAt(xy);
         return;
     }
-    if (mode.value === "real" && !token) return;
+    if (!get("challenge-panel").hidden) {
+        if (get("challenge-x").disabled) return;
+        [get("challenge-x").value,get("challenge-y").value] = xy;
+        window.dispatchEvent(new Event("challenge-target-changed"));
+        return;
+    }
+    if (get("drive-panel").hidden || (mode.value === "real" && !token)) return;
     // Catch release outside the board too, or steering sticks.
     field.setPointerCapture(event.pointerId);
     gesture = {id:event.pointerId, xy};

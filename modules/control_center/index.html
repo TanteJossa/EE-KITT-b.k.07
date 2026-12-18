@@ -8,6 +8,7 @@
         <link rel="stylesheet" href="/console.css">
         <script defer src="/console.js"></script>
         <script defer src="/motion.js"></script>
+        <script defer src="/challenge.js"></script>
     </head>
     <body>
         <main>
@@ -54,6 +55,7 @@
 
             <nav aria-label="Car actions">
                 <button data-task="drive" aria-pressed="true">Drive</button>
+                <button data-task="challenge">Challenge</button>
                 <button data-task="record">Record audio</button>
                 <button data-task="calibrate">Calibrate mics</button>
                 <button data-task="localize">Localization</button>
@@ -134,6 +136,7 @@
                         <g id="motion-marks" pointer-events="none"></g>
                         <circle id="raw-fix" r="12" fill="none" stroke="#713c91" stroke-width="2"
                                 visibility="hidden" pointer-events="none"/>
+                        <circle id="challenge-target" cx="-100" cy="-100" r="10" fill="none" stroke="#c62828" stroke-width="2"/>
                         <!-- <path d="M180 230 h100" stroke="red" stroke-dasharray="5 5"/> -->
                         <path id="car" d="M 9 0 L -6 -5 L -4 0 L -6 5 Z" fill="#186545" hidden/>
                     </svg>
@@ -192,6 +195,29 @@
                             <audio id="ref-player" controls preload="metadata"></audio>
                         </div>
                     </fieldset>
+                    <div id="challenge-panel" hidden>
+                        <h2>Final challenge</h2>
+                        <fieldset>
+                            <legend>Challenge</legend>
+                            <label><input type="radio" name="challenge-type" value="A" checked> A · Drive to destination</label>
+                            <label><input type="radio" name="challenge-type" value="B" disabled> B · Waypoint (not implemented)</label>
+                            <label><input type="radio" name="challenge-type" value="C" disabled> C · Obstacle (not implemented)</label>
+                            <label><input type="radio" name="challenge-type" value="D" disabled> D · Obstacle (not implemented)</label>
+                        </fieldset>
+                        <fieldset>
+                            <legend>Destination (cm)</legend>
+                            <div class="controls">
+                                <label>X <input id="challenge-x" type="number" min="0" max="460" value="400"></label>
+                                <label>Y <input id="challenge-y" type="number" min="0" max="460" value="100"></label>
+                            </div>
+                        </fieldset>
+                        <p>Place KITT at its known starting point on the field edge, facing into the field. Connect the car and select a five-channel microphone input. Click the field or enter the destination above.</p>
+                        <div class="controls">
+                            <button id="challenge-start">Start Challenge A</button>
+                            <button id="challenge-stop" disabled>Stop challenge</button>
+                        </div>
+                        <output id="challenge-status" role="status">Challenge A is ready. Requires the real car and live microphone localization.</output>
+                    </div>
                     <div id="drive-panel">
                         <h2>Drive</h2>
                         <button id="reset">Reset car</button>

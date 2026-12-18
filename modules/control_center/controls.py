@@ -1,8 +1,8 @@
 """Exclusive hardware access and five-channel captures for the control center."""
 import base64
 from io import BytesIO
-from queue import Empty, Queue
-from threading import Event, Lock, Thread, Timer
+from math import atan2, hypot, pi
+from threading import Event, Lock, RLock, Thread, Timer, current_thread
 from time import monotonic
 from uuid import uuid4
 
@@ -11,29 +11,28 @@ from scipy.io import wavfile
 from scipy.signal import find_peaks
 from serial.tools import list_ports
 
-from .motion import integrate, pulse_settings
+from .motion import advance, integrate, pulse_settings
+from .challenge import (
+    ALIGNMENT_TOLERANCE_RAD,
+    ARRIVAL_TOLERANCE_CM,
+    BRAKE_TRIGGER_TOLERANCE_CM,
+    CORRECTION_TOLERANCE_RAD,
+    distance_to_segment,
+    heading_from_displacement,
+    new_challenge_model,
+    predict_steering_duration,
+    target_geometry,
+    wrap_angle,
+)
 from ..manager import manager
 from ..module1.kitt import KITT
-from ..module2.recording import load_reference_signal, record_pulses
+from ..module2.recording import load_reference_signal, record_pulses, send_pulse_and_record
 from ..module3.calibrate_mics import estimate_microphones, measure_pulses
 from ..module3.grid import travel_samples
 from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
 
 
-def wav_data(samples, rate, preview=False):
-    audio = BytesIO()
-    if preview:
-        # A quarter-speed mono copy makes the 15 kHz pulse easier to hear.
-        samples = samples - samples.mean()
-        peak = np.max(np.abs(samples))
-        if peak:
-            samples = samples * (.8 / peak)
-        samples = np.rint(samples * 32767).astype(np.int16)
-        rate //= 4
-    else:
-        samples = samples.astype(np.float32)
-    wavfile.write(audio, rate, samples)
-    return base64.b64encode(audio.getvalue()).decode()
+REVERSE_BRAKE_DURATION_S = 0.5
 
 
 class Controls:
@@ -46,19 +45,26 @@ class Controls:
         self.car = self.owner = self.timer = None
         self.generation = 0
         self.beacon_hz = None
-        self.beacon_timer = None
-        self.listener = None
-        self.audio_capture = None
-        self.started_at = monotonic()
+        self.challenge_thread = None
+        self.challenge_cancel = Event()
+        # Serialize normal drives, the watchdog timer, and autonomous stop.
+        self.challenge_drive_lock = RLock()
+        self.challenge_beacon_lock = Lock()
+        self.challenge_status_lock = Lock()
+        self.challenge_started_at = None
+        self.challenge_previous_beacon_hz = None
+        self.challenge_beacon_changed = False
+        self.challenge_status = {
+            "state": "idle",
+            "message": "Challenge A is ready.",
+            "elapsed": 0.0,
+        }
         bit = manager.BEACON_BIT_FREQUENCY
         count = manager.BEACON_REPETITION_COUNT
         self.rate, self.reference = load_reference_signal(bit, count)
         # print(bit, count, self.rate, self.reference.shape)
         self.finder = LocalizationCh2ParabolicFastGridNoCutVectorRefine(
             self.reference, self.rate, bit, count, bit/count, source_height=27)
-        # Quick simulator check with two pulses at 8 Hz.
-        # test_audio = self.simulate_audio([230, 230], 2, 8)
-        # assert test_audio.shape == (2 * round(self.rate / 8), 5)
 
     def connect(self, port):
         if self.car:
@@ -82,32 +88,30 @@ class Controls:
                 "bit_hz": car.BEACON_BIT_FREQUENCY}
 
     def halt(self):
-        self.generation += 1
-        if self.timer:
-            self.timer.cancel()
-        if self.car:
-            self.car.stop()
+        with self.challenge_drive_lock:
+            self.generation += 1
+            if self.timer:
+                self.timer.cancel()
+            if self.car:
+                self.car.stop()
 
     def expire(self, generation):
         with self.lock:
-            # Ignore stale stop timers after a new drive command.
-            if generation == self.generation:
-                self.halt()
+            with self.challenge_drive_lock:
+                if generation == self.generation:
+                    self.halt()
 
     def disconnect(self):
+        self.stop_challenge()
         if self.car:
             try:
                 self.halt()
+                self.end_tracking()
+                self.car.stop_beacon()
             finally:
-                try:
-                    self.end_tracking()
-                    self.stop_beacon()
-                finally:
-                    self.car.close()
-                    self.car = self.owner = None
-                    with self.track.lock:
-                        self.track.points.clear()
-                        self.track.message = "Waiting for a pulse"
+                self.beacon_hz = None
+                self.car.close()
+                self.car = self.owner = None
 
     def end_tracking(self):
         self.stop_tracking.set()
@@ -115,65 +119,38 @@ class Controls:
             self.worker.join()
             self.worker = None
 
-    def finder_for_rate(self, hz, geometry=None):
-        bit = self.finder.bitfreq
-        period = round(self.rate / hz)
-        reference = np.pad(self.reference[:period], (0, max(0, period-len(self.reference))))
-        return LocalizationCh2ParabolicFastGridNoCutVectorRefine(
-            reference, self.rate, bit, round(bit/hz), hz,
-            mic_positions=geometry, source_height=27)
-
     def start_tracking(self, device, geometry=None):
-        if type(device) is not int:
+        if not isinstance(device, int):
             raise ValueError("Select a five-channel audio input.")
-        hz = self.car.BEACON_BIT_FREQUENCY / self.car.BEACON_REPETITION_COUNT
-        geometry = self.finder.mic_positions if geometry is None else geometry
-        layout = tuple(map(tuple, geometry))
-        settings = (device, hz, layout)
-        if self.worker and self.worker.is_alive() and self.listener == settings:
-            return self.live_finder
         self.end_tracking()
-        finder = self.finder_for_rate(hz, layout)
+        finder = LocalizationCh2ParabolicFastGridNoCutVectorRefine(
+            self.reference, self.rate, self.finder.bitfreq, self.finder.repcount,
+            self.finder.reprate, mic_positions=geometry, source_height=27)
         if len(finder.mic_positions) != 5:
             raise ValueError("Tracking requires five microphones.")
         self.stop_tracking.clear()
-        ready = Event()
-        errors = []
         with self.track.lock:
             self.track.points.clear()
             self.track.message = "Waiting for a pulse"
 
         def capture():
-            # The listener shares the microphone with WAV capture.
-            stream = record_pulses(self.car, device, self.rate, transmit=False,
-                                   ready=ready, stop=self.stop_tracking)
+            stream = record_pulses(self.car, device, self.rate)
+            # print(device, self.rate)
             try:
-                for window in stream:
+                for index, window in enumerate(stream, 1):
                     if self.stop_tracking.is_set():
                         break
-                    queue = self.audio_capture
-                    if queue is not None:
-                        queue.put(window)
-                    if np.min(np.max(np.abs(window), axis=0)) >= .005:
-                        self.track.append(monotonic()-self.started_at, finder.locate(window))
+                    if np.max(np.abs(window)) >= .005:
+                        self.track.append(index * finder.N_seg / self.rate, finder.locate(window))
             except Exception as error:
-                errors.append(error)
                 with self.track.lock:
                     self.track.message = str(error)
                     self.track.points.clear()
             finally:
                 stream.close()
-                ready.set()
 
-        self.listener, self.live_finder = settings, finder
         self.worker = Thread(target=capture, daemon=True)
         self.worker.start()
-        if not ready.wait(2):
-            self.stop_tracking.set()
-            raise ValueError("The microphone input did not start.")
-        if errors:
-            raise ValueError(str(errors[0]))
-        return finder
 
     def serial_query(self, query):
         if query not in ("V", "S", "Sv", "Sd"):
@@ -203,92 +180,407 @@ class Controls:
     def drive(self, throttle, steer):
         if throttle not in (-1, 0, 1) or steer not in (-1, 0, 1):
             raise ValueError("Invalid driving command.")
-        if not throttle and not steer:
-            self.halt()
-            return
-        self.generation += 1
-        if self.timer:
-            self.timer.cancel()
-        self.timer = Timer(.45, self.expire, args=(self.generation,))
-        # print(throttle, steer, self.generation)
-        self.timer.daemon = True
-        self.timer.start()
-        self.car.set_angle(150 + 50 * steer)
-        self.car.set_speed(150 + 15 * throttle)
+        with self.challenge_drive_lock:
+            if not throttle and not steer:
+                self.halt()
+                return
+            self.generation += 1
+            if self.timer:
+                self.timer.cancel()
+            self.timer = Timer(.45, self.expire, args=(self.generation,))
+            # print(throttle, steer, self.generation)
+            self.timer.daemon = True
+            self.timer.start()
+            self.car.set_angle(150 + 30 * steer)
+            self.car.set_speed(150 + 10 * throttle)
 
-    def stop_beacon(self):
-        if self.beacon_timer:
-            self.beacon_timer.cancel()
-            self.beacon_timer = None
-        self.beacon_hz = None
-        self.car.stop_beacon()
+    def _set_challenge_status(self, state, message, **details):
+        elapsed = 0.0
+        if self.challenge_started_at is not None:
+            elapsed = round(monotonic() - self.challenge_started_at, 1)
+        status = {"state": state, "message": message, "elapsed": elapsed, **details}
+        with self.challenge_status_lock:
+            self.challenge_status = status
 
-    def transmit(self, data, count, hz, queue=None):
-        self.stop_beacon()
-        bits = self.car.BEACON_BIT_FREQUENCY
-        repetitions = round(bits / hz)
-        previous = self.car.BEACON_REPETITION_COUNT
-        if previous != repetitions:
-            self.car.BEACON_REPETITION_COUNT = repetitions
-            try:
-                self.car.configure_beacon()
-            except Exception:
-                self.car.BEACON_REPETITION_COUNT = previous
-                raise
-        device = data.get("input")
-        if device is not None:
-            self.start_tracking(device, data.get("geometry"))
-        else:
-            self.end_tracking()
-            with self.track.lock:
-                self.track.points.clear()
-                self.track.message = "Select a five-channel input to localize pulses."
-        self.audio_capture = queue
-        self.car.start_beacon()
-        self.beacon_hz = bits / repetitions
-        if count is not None:
-            def finish():
-                with self.lock:
-                    if self.beacon_timer is timer:
-                        self.stop_beacon()
+    def challenge_status_snapshot(self):
+        with self.challenge_status_lock:
+            status = dict(self.challenge_status)
+        if status["state"] in (
+            "starting", "probing", "turning", "correcting", "driving",
+            "reverse_braking", "braking"
+        ) and self.challenge_started_at is not None:
+            status["elapsed"] = round(monotonic() - self.challenge_started_at, 1)
+        return status
 
-            # Turn off halfway between the last pulse and the next one.
-            timer = Timer((count-.5) / self.beacon_hz, finish)
-            timer.daemon = True
-            self.beacon_timer = timer
-            timer.start()
-        return {"hz": self.beacon_hz}
+    def _challenge_is_active(self):
+        return self.challenge_status_snapshot()["state"] in (
+            "starting", "probing", "turning", "correcting", "driving",
+            "reverse_braking", "braking"
+        )
 
-    def read_audio(self, data, count, hz):
-        device = data.get("input")
-        if type(device) is not int:
-            raise ValueError("Select a five-channel audio input.")
-        queue = Queue()
+    def start_challenge(self, target, device, geometry=None):
+        if not isinstance(device, int) or isinstance(device, bool):
+            raise ValueError("Select a five-channel microphone input before starting Challenge A.")
+        target = np.asarray(target, dtype=float)
+        if (target.shape != (2,) or not np.all(np.isfinite(target))
+                or not np.all((0 <= target) & (target <= 460))):
+            raise ValueError("Enter a destination within the 460 cm field.")
+        if self.challenge_thread and self.challenge_thread.is_alive():
+            raise ValueError("A challenge is already running.")
+
+        self.end_tracking()
+        previous_beacon_hz = self.beacon_hz
+        default_beacon_hz = manager.BEACON_BIT_FREQUENCY / manager.BEACON_REPETITION_COUNT
+        self.manual_beacon(default_beacon_hz)
+        self.challenge_previous_beacon_hz = previous_beacon_hz
+        self.challenge_beacon_changed = True
         try:
-            with self.lock:
-                self.check_owner(data)
-                if self.audio_capture is not None:
-                    raise ValueError("An audio capture is already running.")
-                actual_hz = self.beacon_hz or hz
-                if count / actual_hz > 15:
-                    raise ValueError("For WAV capture choose a burst of 15 seconds or less.")
-                if self.beacon_hz is None:
-                    actual_hz = self.transmit(data, count, hz, queue)["hz"]
-                    finder = self.live_finder
-                else:
-                    finder = self.start_tracking(device, data.get("geometry"))
-                    self.audio_capture = queue
-            # One extra block gives the last pulse time to travel to the microphones.
-            # Keep the controller lock free while waiting so steering still works.
-            blocks = [queue.get(timeout=2) for _ in range(count+1)]
-            # print(len(blocks), finder.N_seg, actual_hz)
-            return np.concatenate(blocks), actual_hz, finder
-        except Empty:
-            raise ValueError("No audio arrived from the five-channel input.") from None
-        finally:
-            with self.lock:
-                if self.audio_capture is queue:
-                    self.audio_capture = None
+            self.start_tracking(device, geometry)
+        except Exception:
+            self._restore_challenge_beacon()
+            raise
+        self.challenge_cancel = Event()
+        self.challenge_started_at = monotonic()
+        self._set_challenge_status(
+            "starting", "Waiting for a live starting position.", target=target.tolist()
+        )
+        self.challenge_thread = Thread(
+            target=self._run_challenge_a,
+            args=(target.tolist(), self.challenge_cancel),
+            daemon=True,
+        )
+        self.challenge_thread.start()
+        return self.challenge_status_snapshot()
+
+    def stop_challenge(self):
+        if not self._challenge_is_active():
+            return self.challenge_status_snapshot()
+
+        self.challenge_cancel.set()
+        with self.challenge_drive_lock:
+            self.halt()
+        worker = self.challenge_thread
+        if worker and worker is not current_thread():
+            worker.join(timeout=3)
+        self.end_tracking()
+        self._restore_challenge_beacon()
+        if self._challenge_is_active():
+            self._set_challenge_status("stopped", "Challenge A stopped.")
+        return self.challenge_status_snapshot()
+
+    def _restore_challenge_beacon(self):
+        with self.challenge_beacon_lock:
+            if not self.challenge_beacon_changed:
+                return
+            previous_beacon_hz = self.challenge_previous_beacon_hz
+            self.challenge_beacon_changed = False
+            self.challenge_previous_beacon_hz = None
+            if self.car:
+                self.manual_beacon(previous_beacon_hz)
+
+    def _run_challenge_a(self, target, cancel):
+        model = new_challenge_model([230, 230], pi / 2)
+        latest_fix = None
+        last_fix_at = None
+        previous_fix = None
+        probe_origin = None
+        probe_started_at = None
+        model_heading_at_last_fix = None
+        position = None
+        heading = None
+        phase = "probing"
+        command_throttle = 0
+        command_steer = 0
+        turn_deadline = None
+        awaiting_heading_fix = False
+        steering_prediction = 0.0
+        reverse_deadline = None
+        measured_speed = 0.0
+        stopped_fixes = 0
+        last_model_update = monotonic()
+        try:
+            while not cancel.wait(.1):
+                now = monotonic()
+                model_elapsed = min(.5, max(.001, now - last_model_update))
+                last_model_update = now
+                model_throttle = 0 if command_throttle < 0 else command_throttle
+                while model_elapsed > 0:
+                    step = min(.025, model_elapsed)
+                    advance(model, 1, model_throttle, command_steer, step)
+                    model_elapsed -= step
+
+                tracking = self.track.snapshot()
+                points = tracking["points"]
+                new_fix = False
+                previous_position = (
+                    [float(previous_fix[1]), float(previous_fix[2])]
+                    if previous_fix is not None else None
+                )
+                if points:
+                    fix = tuple(points[-1])
+                    if fix != latest_fix:
+                        latest_fix = fix
+                        new_fix = True
+                        position = [float(fix[1]), float(fix[2])]
+                        last_fix_at = monotonic()
+                        if previous_fix is None:
+                            probe_origin = position.copy()
+                            model.position = np.asarray(position, dtype=float) / 100
+                            model.velocity = 0.0
+                        else:
+                            dx = position[0] - previous_fix[1]
+                            dy = position[1] - previous_fix[2]
+                            travel_cm = hypot(dx, dy)
+                            sample_dt = float(fix[0]) - float(previous_fix[0])
+                            if sample_dt > 0:
+                                measured_speed = min(
+                                    2.0, travel_cm / (100 * sample_dt)
+                                )
+                                model.velocity = (
+                                    .65 * model.velocity + .35 * measured_speed
+                                )
+                            model.position = np.asarray(position, dtype=float) / 100
+                            if heading is None:
+                                target_geometry(position, target, 0.0)
+                                if probe_origin is None:
+                                    raise RuntimeError("The initial probe position was not captured.")
+                                heading = heading_from_displacement(
+                                    probe_origin, position
+                                )
+                                if heading is not None:
+                                    phase = "starting"
+                                    model.orientation = heading
+                                    model_heading_at_last_fix = heading
+                            elif phase not in ("reverse_braking", "braking") and travel_cm >= 2:
+                                predicted_heading = model.orientation
+                                course = atan2(dy, dx)
+                                model_turn = wrap_angle(
+                                    predicted_heading - model_heading_at_last_fix
+                                )
+                                measured_heading = wrap_angle(course + model_turn / 2)
+                                heading = wrap_angle(
+                                    predicted_heading
+                                    + .65 * wrap_angle(measured_heading - predicted_heading)
+                                )
+                            if heading is not None:
+                                model.orientation = heading
+                                model_heading_at_last_fix = heading
+                        previous_fix = fix
+
+                if position is None:
+                    if now - self.challenge_started_at > 5:
+                        message = tracking["message"]
+                        if message == "Waiting for a pulse":
+                            message = "No live microphone positions were received."
+                        raise RuntimeError(message)
+                    self._set_challenge_status(
+                        "probing", "Waiting for the first live position."
+                    )
+                    continue
+                if last_fix_at is None or now - last_fix_at > 2:
+                    raise RuntimeError(
+                        "Live position updates stopped; KITT was stopped for safety."
+                    )
+
+                if heading is None:
+                    target_geometry(position, target, 0.0)
+                    if probe_started_at is None:
+                        probe_started_at = now
+                    if now - probe_started_at > 2.5:
+                        raise RuntimeError(
+                            "Could not estimate the starting heading from the forward probe."
+                        )
+                    command_throttle, command_steer = 1, 0
+                    self.drive(command_throttle, command_steer)
+                    probe_distance = hypot(
+                        position[0] - probe_origin[0],
+                        position[1] - probe_origin[1],
+                    )
+                    self._set_challenge_status(
+                        "probing",
+                        "Driving straight briefly to estimate the starting heading.",
+                        position=position,
+                        probe_distance_cm=round(probe_distance, 1),
+                        target=target,
+                    )
+                    continue
+
+                distance, error, _, _ = target_geometry(position, target, heading)
+
+                if phase == "reverse_braking":
+                    if reverse_deadline is None:
+                        raise RuntimeError("The reverse-braking deadline was not set.")
+                    if now < reverse_deadline:
+                        command_throttle, command_steer = -1, 0
+                        self.drive(command_throttle, command_steer)
+                        self._set_challenge_status(
+                            "reverse_braking",
+                            "Applying the short reverse-braking pulse.",
+                            position=position,
+                            distance_cm=round(distance, 1),
+                            speed_mps=round(measured_speed, 2),
+                            target=target,
+                        )
+                        continue
+                    self.halt()
+                    command_throttle = command_steer = 0
+                    phase = "braking"
+                    reverse_deadline = None
+                    stopped_fixes = 0
+
+                target_near = distance <= BRAKE_TRIGGER_TOLERANCE_CM
+                target_crossed = (
+                    new_fix and previous_position is not None
+                    and distance_to_segment(previous_position, position, target)
+                    <= BRAKE_TRIGGER_TOLERANCE_CM
+                )
+                if (phase not in ("reverse_braking", "braking")
+                        and (target_near or target_crossed)):
+                    if max(measured_speed, model.velocity) > .08:
+                        phase = "reverse_braking"
+                        reverse_deadline = now + REVERSE_BRAKE_DURATION_S
+                        command_throttle, command_steer = -1, 0
+                        self.drive(command_throttle, command_steer)
+                        self._set_challenge_status(
+                            "reverse_braking",
+                            "Destination reached; applying a "
+                            f"{REVERSE_BRAKE_DURATION_S:.1f}-second reverse-braking pulse.",
+                            position=position,
+                            distance_cm=round(distance, 1),
+                            speed_mps=round(measured_speed, 2),
+                            target=target,
+                        )
+                        continue
+                    phase = "braking"
+                    command_throttle = command_steer = 0
+                    stopped_fixes = 0
+                    self.halt()
+
+                if phase == "braking":
+                    if new_fix:
+                        if measured_speed <= .08:
+                            stopped_fixes += 1
+                        else:
+                            stopped_fixes = 0
+                    if stopped_fixes >= 2:
+                        if distance <= ARRIVAL_TOLERANCE_CM:
+                            cancel.set()
+                            with self.challenge_drive_lock:
+                                self.halt()
+                            self.end_tracking()
+                            self._restore_challenge_beacon()
+                            self._set_challenge_status(
+                                "complete",
+                                "Challenge A complete. KITT is stationary within 30 cm of the destination.",
+                                position=position,
+                                distance_cm=round(distance, 1),
+                                speed_mps=round(measured_speed, 2),
+                                target=target,
+                            )
+                            return
+                        model.velocity = measured_speed
+                        phase = "turning" if abs(error) > ALIGNMENT_TOLERANCE_RAD else "driving"
+                        turn_deadline = None
+                        awaiting_heading_fix = False
+                        stopped_fixes = 0
+                    else:
+                        self._set_challenge_status(
+                            "braking",
+                            "Checking that KITT has stopped after braking.",
+                            position=position,
+                            distance_cm=round(distance, 1),
+                            speed_mps=round(measured_speed, 2),
+                            target=target,
+                        )
+                        continue
+
+                if phase == "starting":
+                    phase = (
+                        "turning" if abs(error) > ALIGNMENT_TOLERANCE_RAD else "driving"
+                    )
+                if phase == "driving" and abs(error) > CORRECTION_TOLERANCE_RAD:
+                    phase = "correcting"
+                    turn_deadline = None
+                    awaiting_heading_fix = False
+
+                if phase in ("turning", "correcting"):
+                    if abs(error) <= ALIGNMENT_TOLERANCE_RAD:
+                        phase = "driving"
+                        turn_deadline = None
+                        awaiting_heading_fix = False
+                        steering_prediction = 0.0
+                        command_throttle, command_steer = 1, 0
+                        self.drive(command_throttle, command_steer)
+                        message = "Aligned; driving toward the destination."
+                    else:
+                        desired_steer = 1 if error > 0 else -1
+                        if new_fix:
+                            turn_deadline = None
+                            awaiting_heading_fix = False
+                        if (not awaiting_heading_fix
+                                and (turn_deadline is None or desired_steer != command_steer)):
+                            steering_prediction = predict_steering_duration(
+                                model, error, desired_steer
+                            )
+                            turn_deadline = now + steering_prediction
+                        if not awaiting_heading_fix and now >= turn_deadline:
+                            command_steer = 0
+                            awaiting_heading_fix = True
+                            message = "Model-predicted steering burst finished; checking heading."
+                        else:
+                            command_steer = desired_steer
+                            message = (
+                                "Turning toward the destination; model predicts "
+                                f"{steering_prediction:.2f} s."
+                                if phase == "turning" else
+                                "Correcting direction; model predicts "
+                                f"{steering_prediction:.2f} s."
+                            )
+                        command_throttle = 1
+                        self.drive(command_throttle, command_steer)
+                    self._set_challenge_status(
+                        phase, message,
+                        position=position,
+                        distance_cm=round(distance, 1),
+                        speed_mps=round(measured_speed, 2),
+                        steering_seconds=round(steering_prediction, 2),
+                        target=target,
+                    )
+                    continue
+
+                command_throttle, command_steer = 1, 0
+                self.drive(command_throttle, command_steer)
+                self._set_challenge_status(
+                    "driving",
+                    "Driving toward the destination; checking heading.",
+                    position=position,
+                    distance_cm=round(distance, 1),
+                    speed_mps=round(measured_speed, 2),
+                    target=target,
+                )
+        except Exception as error:
+            cancel.set()
+            with self.challenge_drive_lock:
+                self.halt()
+            try:
+                self.end_tracking()
+                self._restore_challenge_beacon()
+            finally:
+                self._set_challenge_status("error", str(error), target=target)
+
+    def manual_beacon(self, hz=None):
+        if self.worker and self.worker.is_alive():
+            raise ValueError("Stop live tracking before changing the beacon.")
+        self.car.stop_beacon()
+        self.beacon_hz = None
+        count = manager.BEACON_REPETITION_COUNT if hz is None else round(manager.BEACON_BIT_FREQUENCY / hz)
+        self.car.BEACON_REPETITION_COUNT = count
+        # print(hz, count)
+        self.car.configure_beacon()
+        if hz is not None:
+            self.car.start_beacon()
+            self.beacon_hz = manager.BEACON_BIT_FREQUENCY / count
+        return {"hz": self.beacon_hz}
 
     def simulate_audio(self, xy, count, hz):
         xy = np.asarray(xy, dtype=float)
@@ -309,23 +601,31 @@ class Controls:
     def reference_test(self, data, real):
         _, hz = pulse_settings(data)
         if real:
-            samples, hz, _ = self.read_audio(data, 4, hz)
+            device = data.get("input")
+            if not isinstance(device, int):
+                raise ValueError("Select the five-channel input first.")
+            if self.worker and self.worker.is_alive():
+                raise ValueError("Stop live tracking before recording a reference.")
+            self.halt()
+            resume = self.beacon_hz
+            try:
+                hz = self.manual_beacon(resume or hz)["hz"]
+                samples = send_pulse_and_record(self.car, device, duration=2, samplerate=self.rate)
+            finally:
+                self.manual_beacon(resume)
         else:
             samples = self.simulate_audio(data.get("xy", [230, 230]), 4, hz)
         capture_id = uuid4().hex
         # print(samples.shape, hz)
-        with self.lock:
-            if len(self.reference_captures) >= 4:
-                del self.reference_captures[next(iter(self.reference_captures))]
-            self.reference_captures[capture_id] = (samples, hz)
+        if len(self.reference_captures) >= 4:
+            del self.reference_captures[next(iter(self.reference_captures))]
+        self.reference_captures[capture_id] = (samples, hz)
         return self.reference_clip(capture_id, data)
 
     def reference_clip(self, capture_id, data):
-        with self.lock:
-            capture = self.reference_captures.get(capture_id)
-        if capture is None:
+        if capture_id not in self.reference_captures:
             raise ValueError("Reference capture expired. Record another test.")
-        samples, hz = capture
+        samples, hz = self.reference_captures[capture_id]
         selected = data.get("channel")
         if selected is None:
             channel = int(np.argmax(np.max(np.abs(samples), axis=0)))
@@ -346,25 +646,23 @@ class Controls:
                               distance=max(1, int(self.rate / (block*hz)*.7)))
         peaks = peaks - 1
         # print(peaks, block)
+        period = round(self.rate / hz)
         if not len(peaks):
             raise ValueError("No reference pulse detected.")
-        # Start with the middle pulse plus a little silence on each side.
-        first = last = peaks[len(peaks)//2]
-        threshold = levels[first] * .1
-        while first > 0 and levels[first-1] > threshold:
-            first -= 1
-        while last+1 < len(levels) and levels[last+1] > threshold:
-            last += 1
-        start = max(0, (first-2)*block)
-        end = min(len(signal), (last+3)*block)
-        total_ms = len(signal)*1000/self.rate
+        center = peaks[len(peaks)//2]*block
+        start = min(max(0, center-period//2), len(signal)-period)
+        max_start = (len(signal)-period)*1000/self.rate
+        # print(center, start, max_start)
         if data.get("start_ms") is not None:
-            start = round(float(data["start_ms"])*self.rate/1000)
-        if data.get("end_ms") is not None:
-            end = round(float(data["end_ms"])*self.rate/1000)
-        if not (0 <= start and start+block <= end <= len(signal)):
-            raise ValueError(f"Choose a trim of at least 1 ms within the {total_ms:.2f} ms recording.")
-        clip = signal[start:end]
+            ms = float(data["start_ms"])
+            if not 0 <= ms <= max_start:
+                raise ValueError(f"Choose a start between 0 and {max_start:.2f} ms.")
+
+            # UI milliseconds -> WAV sample index
+            start = round(ms*self.rate/1000)
+        # print(channel, start, period)
+        clip = signal[start:start+period]
+        # print(start, period, clip.shape)
         spectrum = np.abs(np.fft.rfft((clip-clip.mean()) * np.hanning(len(clip))))
         # Skip DC -> add 1 to bin index -> Hz
         dominant = float(np.argmax(spectrum[1:])+1) * self.rate / len(clip)
@@ -373,37 +671,33 @@ class Controls:
         intervals = np.diff(peaks)*block/self.rate
         measured = None if not len(intervals) else round(1/np.median(intervals), 2)
         # print(intervals, measured)
-        # print(start, end, len(clip), dominant)
-        return {"wav": wav_data(clip, self.rate), "preview": wav_data(clip, self.rate, preview=True),
-                "capture_id": capture_id, "start_ms": start*1000/self.rate,
-                "end_ms": end*1000/self.rate, "total_ms": total_ms,
+        audio = BytesIO()
+        wavfile.write(audio, self.rate, clip.astype(np.float32))
+        return {"wav": base64.b64encode(audio.getvalue()).decode(), "rate": self.rate,
+                "capture_id": capture_id, "start_ms": start*1000/self.rate, "max_ms": max_start,
                 "dominant_hz": round(dominant), "pulse_hz": measured, "channel": channel+1}
     def capture(self, data, real):
-        measure = data["action"] == "measure"
-        count, hz = pulse_settings(data)
-        if measure:
-            count = 4 if real else 2
         if real:
-            samples, _, finder = self.read_audio(data, count, hz)
+            self.halt()
+            self.end_tracking()
+            device = data.get("input")
+            if not isinstance(device, int):
+                raise ValueError("Select a five-channel audio input.")
+            samples = send_pulse_and_record(self.car, device, duration=1, samplerate=self.rate)
         else:
+            count, hz = pulse_settings(data) if data["action"] == "record" else (2, 5)
             if count / hz > 15:
                 raise ValueError("For WAV capture choose a burst of 15 seconds or less.")
             samples = self.simulate_audio(data["xy"], count, hz)
-            if measure:
-                finder = self.finder_for_rate(hz)
-        if measure:
-            return {"delays": measure_pulses(samples, finder, two_pulses=True).tolist()}
-        mic = np.argmax(np.max(np.abs(samples), axis=0))
-        return {"wav": wav_data(samples, self.rate), "seconds": len(samples)/self.rate,
-                "preview": wav_data(samples[:, mic], self.rate, preview=True), "channel": int(mic)+1}
-
-    def check_owner(self, data):
-        if not self.car or data.get("token") != self.owner:
-            raise ValueError("Connect this tab to the real car first.")
+            # print(count, hz, samples.shape)
+        if data["action"] == "measure":
+            return {"delays": measure_pulses(samples, self.finder, two_pulses=True).tolist()}
+        audio = BytesIO()
+        wavfile.write(audio, self.rate, samples.astype(np.float32))
+        return {"wav": base64.b64encode(audio.getvalue()).decode(), "seconds": len(samples)/self.rate}
 
     def command(self, data):
         action = data["action"]
-        real = data.get("mode") == "real"
         if action == "motion":
             dt, horizon = float(data["dt"]), float(data["horizon"])
             if not (0 < dt <= .25 and .25 <= horizon <= 3):
@@ -422,32 +716,45 @@ class Controls:
             # print(mics, rms)
             return {"mic_positions": mics.round(2).tolist(), "source_height": 27,
                     "rms_samples": rms.round(2).tolist()}
-        if action == "reference-clip":
-            return self.reference_clip(data.get("capture_id"), data)
-        if action == "reference":
-            return self.reference_test(data, real)
-        if action in ("record", "measure"):
-            return self.capture(data, real)
         with self.lock:
+            if action == "reference-clip":
+                return self.reference_clip(data.get("capture_id"), data)
             if action == "connect":
                 return self.connect(data["port"])
-            if real:
-                self.check_owner(data)
+            real = data.get("mode") == "real"
+            if real and (not self.car or data.get("token") != self.owner):
+                raise ValueError("Connect this tab to the real car first.")
+            if real and action == "challenge-status":
+                return self.challenge_status_snapshot()
+            if real and action == "challenge-start":
+                return self.start_challenge(data.get("target"), data.get("input"),
+                                            data.get("geometry"))
+            if real and action == "challenge-stop":
+                return self.stop_challenge()
             if real and action == "serial-query":
+                if self._challenge_is_active():
+                    raise ValueError("Stop Challenge A before sending a serial command.")
                 return self.serial_query(data.get("query"))
-            if real and action in ("beacon-on", "beacon-burst", "track", "end-track") and self.audio_capture is not None:
-                raise ValueError("Wait for the current audio capture to finish.")
-            if real and action in ("beacon-on", "beacon-burst"):
-                count, hz = pulse_settings(data)
-                return self.transmit(data, count if action == "beacon-burst" else None, hz)
-            if real and action == "beacon-off":
-                self.stop_beacon()
-                return {"hz": None}
+            if real and action in ("beacon-on", "beacon-off"):
+                hz = pulse_settings(data)[1] if action == "beacon-on" else None
+                return self.manual_beacon(hz)
+            if action == "reference":
+                return self.reference_test(data, real)
+            if real and self.beacon_hz and action in ("record", "measure", "track"):
+                raise ValueError("Stop continuous transmission before starting this capture.")
+            if action in ("record", "measure"):
+                return self.capture(data, real)
             if real and action == "drive":
+                if self._challenge_is_active():
+                    raise ValueError("Stop Challenge A before using manual drive.")
                 self.drive(data["throttle"], data["steer"])
             elif real and action == "track":
+                if self._challenge_is_active():
+                    raise ValueError("Stop Challenge A before changing tracking.")
                 self.start_tracking(data.get("input"), data.get("geometry"))
             elif real and action == "end-track":
+                if self._challenge_is_active():
+                    raise ValueError("Stop Challenge A before stopping tracking.")
                 self.end_tracking()
             elif real and action == "disconnect":
                 self.disconnect()
