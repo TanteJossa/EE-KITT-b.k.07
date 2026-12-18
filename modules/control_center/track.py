@@ -11,12 +11,17 @@ class PositionTrack:
         self.points = deque(maxlen=150)
         self.lock = Lock()
         self.latest_at = None
+        self.diagnostics = {}
         self.message = "Waiting for a pulse"
         # print(self.points.maxlen, self.message)
 
-    def append(self, seconds, position):
+    def append(self, seconds, position, diagnostics=None):
         with self.lock:
-            # print(seconds, position)
+            if diagnostics is not None:
+                self.diagnostics = diagnostics
+                self.message = diagnostics["message"]
+            if position is None:
+                return  # Keep the last good fix and its original timestamp.
             self.latest_at = monotonic()
             self.points.append([round(seconds, 3), *map(float, position)])
             # print(len(self.points), self.points[-1])
@@ -25,7 +30,8 @@ class PositionTrack:
         with self.lock:
             # Lock -> copy points before the next fix.
             age = monotonic() - self.latest_at if self.points else None
-            return {"points": list(self.points), "message": self.message, "age_s": age}
+            return {"points": list(self.points), "message": self.message, "age_s": age,
+                    "diagnostics": self.diagnostics}
 
 
 def recording_track():

@@ -55,3 +55,22 @@ test("ignore jitter, stale observations and isolated jumps, accept confirmed rel
     const [x,y] = frame(ctx,xy).state.xy;
     assert.ok(x>100 && y>100 && Math.hypot(x-100,y-100)<=9.001);
 });
+
+test("stationary display ignores jitter and a single bad fix but follows repeated displacement", () => {
+    const ctx = tracker();
+    vm.runInContext("motion = freshPose([100,100])", ctx);
+    for (const [i, x] of [101,99,130,101,99].entries()) {
+        assert.equal(ctx.stationaryTarget([x,100],i*200)[0],100);
+    }
+    ctx.stationaryTarget([112,100],1000);
+    assert.equal(ctx.stationaryTarget([113,100],1200)[0],112);
+});
+
+test("forward and reverse motion bypass stationary filtering", () => {
+    const ctx = tracker();
+    vm.runInContext("motion = freshPose([100,100])", ctx);
+    for (const speed of [-.3,.3]) {
+        vm.runInContext("motion.speed = "+speed,ctx);
+        assert.equal(ctx.stationaryTarget([110,100],200)[0],110);
+    }
+});

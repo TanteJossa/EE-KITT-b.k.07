@@ -294,6 +294,14 @@
                         <button id="play">Replay center recording</button>
                         <button id="live" disabled>Show live array</button>
                         <button id="listen" hidden>Listen for pulses</button>
+                        <div id="mic-check" hidden>
+                            <h2>Live microphone check</h2>
+                            <table>
+                                <thead><tr><th>Mic</th><th>Peak (dBFS)</th><th>Pulse match</th></tr></thead>
+                                <tbody id="mic-levels"></tbody>
+                            </table>
+                            <p id="pulse-check"></p>
+                        </div>
                         <p id="tracking" role="status">Replay uses the preset array at (230, 230) cm.</p>
                         <p id="status" role="status"></p>
                     </div>

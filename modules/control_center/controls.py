@@ -174,6 +174,7 @@ class Controls:
         self.stop_tracking.clear()
         with self.track.lock:
             self.track.points.clear()
+            self.track.diagnostics = {}
             self.track.message = "Waiting for a pulse"
 
         def capture():
@@ -183,8 +184,8 @@ class Controls:
                 for index, window in enumerate(stream, 1):
                     if self.stop_tracking.is_set():
                         break
-                    if np.max(np.abs(window)) >= .005:
-                        self.track.append(index * finder.N_seg / self.rate, finder.locate(window))
+                    position, info = finder.check_window(window, self.car.BEACON_CARRIER_FREQUENCY)
+                    self.track.append(index * finder.N_seg / self.rate, position, info)
             except Exception as error:
                 with self.track.lock:
                     self.track.message = str(error)

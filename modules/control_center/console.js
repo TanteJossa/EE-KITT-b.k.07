@@ -127,6 +127,7 @@ async function disconnect() {
     clearTimeout(beaconDone);
     get("pulse-progress").textContent = "Beacon stopped.";
     trackingRun++;
+    showMicCheck(null);
     plotPoints([]);
     if (mode.value === "real") clearMotion();
 }

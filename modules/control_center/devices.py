@@ -54,7 +54,8 @@ def discover():
              for p in list_ports.comports()]
     # print(len(ports), ports)
     try:
-        inputs = [{"id": i, "name": d["name"]} for i, d in enumerate(sounddevice.query_devices())
+        hosts = sounddevice.query_hostapis()
+        inputs = [{"id": i, "name": f"{d['name']} ({hosts[d['hostapi']]['name']}, {d['max_input_channels']} ch, ID {i})"} for i, d in enumerate(sounddevice.query_devices())
                   if d["max_input_channels"] >= 5]
         # print(len(inputs), inputs)
     except sounddevice.PortAudioError as error:

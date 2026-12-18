@@ -1,7 +1,7 @@
 import numpy as np
 from scipy.fft import next_fast_len, rfft, irfft
 from .channel_math import ChannelMath
-from .grid import best_point, grid_points, refine_points, relative_delays, travel_samples
+from .grid import SOUND_SPEED_CM, best_point, grid_points, refine_points, relative_delays, travel_samples
 
 from KITT_Simulator.array_geometry import MIC_POSITIONS as M_loc
 
@@ -114,8 +114,8 @@ class LocalizationCh2ParabolicFast(LocalizationCh2Parabolic):
         self.X_rev = rfft(self.ref_pulse[::-1], self.N_fft)
         self.alpha = np.sum(self.ref_pulse ** 2)
 
-    def find_toa(self, Y, x):
-        # x is not used here, we already have the reference spectrum
+    def matched_peaks(self, Y):
+        # Use the same correlation for the arrival times and the pulse check.
         Y = np.asarray(Y)
         if Y.ndim == 1:
             Y = Y[:, np.newaxis]
@@ -135,7 +135,65 @@ class LocalizationCh2ParabolicFast(LocalizationCh2Parabolic):
             delays[i] = ChannelMath.peak_parabolic(h[:, i], peak_index) / self.Fs
             # print(i, peak_index, delays[i])
 
-        return delays
+        peaks = np.max(np.abs(h), axis=0)
+        return delays, peaks
+
+    def find_toa(self, Y, x):
+        return self.matched_peaks(Y)[0]
+
+    def check_window(self, recording, carrier_hz):
+        """Return a live fix or a reason to skip this pulse, with diagnostics."""
+        window = np.asarray(recording[-self.N_seg:], dtype=float)
+        if window.shape != (self.N_seg, len(self.mic_positions)) or not np.isfinite(window).all():
+            return None, {"message": "Incomplete or invalid microphone window."}
+
+        peaks = np.max(np.abs(window), axis=0)
+        levels = 20 * np.log10(np.maximum(peaks, 1e-6))
+        info = {"levels": levels.round(1).tolist()}
+        # A loud signal on one channel does not tell us if the others work.
+        weak = np.flatnonzero(peaks < .005)
+        if len(weak):
+            info["message"] = "Too quiet: " + ", ".join(f"M{i+1}" for i in weak)
+            if len(weak) == len(peaks):
+                return None, info
+
+        # Compare the spectrum with the expected carrier, without using it as a hard gate.
+        spectrum = np.abs(rfft(window, axis=0)) ** 2
+        freq = np.fft.rfftfreq(len(window), 1/self.Fs)
+        band = np.abs(freq-carrier_hz) <= self.bitfreq
+        info["band_percent"] = round(float(100*spectrum[band].sum()/spectrum.sum()), 1)
+        info["carrier_hz"] = carrier_hz
+
+        arrivals, heights = self.matched_peaks(window)
+        # Undo the reference energy scaling to get a normalised correlation.
+        match = heights * np.sqrt(self.alpha) / np.maximum(np.linalg.norm(window, axis=0), 1e-12)
+        match[weak] = 0
+        info["match"] = match.round(2).tolist()
+        if len(weak):
+            return None, info
+        if np.min(match) < .1:
+            info["message"] = f"Weak pulse match on M{np.argmin(match)+1}"
+            return None, info
+
+        delays = relative_delays(arrivals)*self.Fs
+        delays = (delays + self.N_seg/2) % self.N_seg - self.N_seg/2
+        # The path difference cannot exceed the separation of the two mics.
+        mics = self.mic_positions
+        separation = np.linalg.norm(mics[:, None] - mics[None, :], axis=2)
+        differences = np.abs(delays[:, None] - delays[None, :])
+        if np.any(differences > separation*self.Fs/SOUND_SPEED_CM + 3):
+            info["message"] = "Impossible arrival time difference"
+            return None, info
+
+        position = self.compare_tdoas(delays)
+        expected = self.point_delays(np.array([position]))[0]
+        error = np.sqrt(np.mean((delays[1:]-expected[1:])**2))
+        info["rms_samples"] = round(float(error), 1)
+        if error > 20:
+            info["message"] = "Delays do not fit the microphone layout"
+            return None, info
+        info["message"] = "Accepted"
+        return position, info
 
 
 class LocalizationCh2ParabolicFastGrid(LocalizationCh2ParabolicFast):

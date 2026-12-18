@@ -7,8 +7,6 @@ from pathlib import Path
 import sys
 from tempfile import mkdtemp
 
-import numpy as np
-
 if __package__:
     from ..module3.localization import LocalizationCh2ParabolicFastGridNoCutVectorRefine
     from .controller import Controller
@@ -42,7 +40,7 @@ class Manager:
         self.mic_positions = mic_positions
         self.source_height = source_height
 
-    def run(self, save_recordings=None, *, on_position=None):
+    def run(self, save_recordings=None, *, on_position=None, on_window=None):
         """Localize each recorded window and optionally save it to CSV."""
         try:
             sample_rate, reference_signal = self.controller.make_refsignal()
@@ -82,15 +80,12 @@ class Manager:
                             writer.writerow(["Mic1", "Mic2", "Mic3", "Mic4", "Mic5"])
                             writer.writerows(recording)
 
-                    latest_pulse = recording[-period:]
-                    # The recording has one row per sample and one column per mic.
-                    # axis=1 takes the loudest mic at each instant.
-                    envelope = np.max(np.abs(latest_pulse), axis=1)
-                    if envelope.max() < 0.005:
-                        print("No pulse detected in the latest recording window.")
+                    position, info = localization.check_window(recording, BEACON_CARRIER_FREQUENCY)
+                    if on_window is not None:
+                        on_window(recording_index * period / sample_rate, position, info)
+                    if position is None:
+                        print(info["message"])
                         continue
-
-                    position = localization.locate(recording)
                     if on_position is not None:
                         # Use the recording window to timestamp the dot. Processing can finish a little later.
                         on_position(recording_index * period / sample_rate, position)

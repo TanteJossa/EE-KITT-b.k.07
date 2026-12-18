@@ -138,7 +138,27 @@ async function readJson(path) {
     return response.json();
 }
 
+function showMicCheck(info) {
+    get("mic-check").hidden = !info?.levels;
+    if (!info?.levels) return;
+    const rows = get("mic-levels");
+    rows.replaceChildren();
+    info.levels.forEach((level,i) => {
+        const row = rows.insertRow();
+        row.insertCell().textContent = "M"+(i+1);
+        row.insertCell().textContent = level.toFixed(1);
+        row.insertCell().textContent = info.match ? info.match[i].toFixed(2) : "n/a";
+    });
+    const details = [];
+    if (info.band_percent != null)
+        details.push(info.band_percent+"% of signal energy near "+info.carrier_hz+" Hz");
+    if (info.rms_samples != null)
+        details.push("Delay error "+info.rms_samples+" samples RMS");
+    get("pulse-check").textContent = details.join(" / ");
+}
+
 get("play").onclick = async () => {
+    showMicCheck(null);
     const run = ++trackingRun;
     plotPoints([]);
     try {
@@ -165,24 +185,30 @@ get("play").onclick = async () => {
 
 async function liveTrack() {
     const run = ++trackingRun;
+    showMicCheck(null);
     plotPoints([]);
     async function update() {
         if (run !== trackingRun) return;
         try {
             const requested = performance.now();
-            const {points, message, age_s} = await readJson("/api/track");
+            const {points, message, age_s, diagnostics} = await readJson("/api/track");
             // console.log(run, points.length, message);
             if (run !== trackingRun) return;
             plotPoints(points);
+            showMicCheck(diagnostics);
             // Approximate the server snapshot time by the request midpoint.
             const at = (requested + performance.now()) / 2 - 1000 * age_s;
             window.dispatchEvent(new CustomEvent("array-observations", {detail:{points, at}}));
             const last = points.at(-1);
-            get("tracking").textContent = last
-                ? `Live array · latest at ${last[0]} s · (${last[1]}, ${last[2]}) cm`
+            get("tracking").textContent = diagnostics?.message && message !== "Accepted"
+                ? "No new fix. "+message
+                : last ? `Live array · latest at ${last[0]} s · (${last[1]}, ${last[2]}) cm`
                 : message;
         } catch {
-            if (run === trackingRun) get("tracking").textContent = "Live array unavailable.";
+            if (run === trackingRun) {
+                showMicCheck(null);
+                get("tracking").textContent = "Live array unavailable.";
+            }
         }
         if (run === trackingRun) setTimeout(update, 200);
     }

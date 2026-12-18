@@ -4,6 +4,7 @@ let motion = freshPose([x,y]);
 let simOffset = [0,0];
 let correction = [0,0], pendingFix = null, suspectFix = null;
 const travel = [];
+const stillFixes = [];
 const maxFixAge = 1200; // milliseconds
 let measured = null, observationTime = null, latestArray = null;
 let revision = 0, lastTick = performance.now(), simTime = 0;
@@ -138,7 +139,7 @@ function clearMotion() {
     simOffset = [0,0];
     correction = [0,0];
     pendingFix = suspectFix = null;
-    travel.length = 0;
+    travel.length = stillFixes.length = 0;
     lastTick = performance.now();
     get("motion-marks").replaceChildren();
     get("raw-fix").setAttribute("visibility","hidden");
@@ -179,6 +180,22 @@ function measurePosition(xy, at = performance.now()) {
     pendingFix = {xy, at};
 }
 
+function stationaryTarget(xy, at) {
+    // Smooth only the display. Keep the raw point for checking the microphones.
+    if (Math.abs(motion.speed) > .05 || motion.target || motion.active ||
+            (typeof lastChallengeState !== "undefined" && challengeActive(lastChallengeState))) {
+        stillFixes.length = 0;
+        return xy;
+    }
+    if (stillFixes.length && at-stillFixes.at(-1).at > 600) stillFixes.length = 0;
+    stillFixes.push({xy, at});
+    if (stillFixes.length > 3) stillFixes.shift();
+    if (stillFixes.length < 3) return motion.xy;
+    const median = [0,1].map(i => stillFixes.map(p => p.xy[i]).sort((a,b) => a-b)[1]);
+    return Math.hypot(median[0]-motion.xy[0], median[1]-motion.xy[1]) < 3
+        ? motion.xy : median;
+}
+
 window.addEventListener("array-observations", event => {
     if (mode.value !== "real") return;
     const {points, at} = event.detail;
@@ -189,6 +206,7 @@ window.addEventListener("array-observations", event => {
     if (!motion) motion = freshPose(xy);
     latestArray = last;
     measurePosition(xy, at);
+    pendingFix.xy = stationaryTarget(xy, at);
 });
 
 function positionError(fix, center) {

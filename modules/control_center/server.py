@@ -154,7 +154,7 @@ def main():
                 worker.start()
                 try:
                     Manager(mic_positions=layouts[layout], source_height=27).run(
-                        on_position=server.track.append
+                        on_window=server.track.append
                     )
                 finally:
                     server.shutdown()

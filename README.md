@@ -41,6 +41,11 @@ Open [localhost:5555](http://localhost:5555) in Chrome. Press Ctrl+C in the term
   tracking and challenge sessions. Click **Listen for pulses** again after
   changing arrays. The center recording uses the preset. For standalone live
   tracking, start the server with `--live --mic-layout mic-positions.json`.
+  Under **Localization**, the live microphone check shows peak level in dBFS,
+  pulse match per channel, energy around the carrier and delay error in samples.
+  If a channel stays quiet, check the selected input ID, driver and channel order.
+  A rejected window leaves the last position on the map without refreshing its age.
+  The live thresholds in `check_window` still need testing on the field.
 - **Calibrate mics** — Capture pulses at four or more known car positions.
   Spread the points around the field, then click **Fit microphones**.
 
