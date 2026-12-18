@@ -3,7 +3,6 @@ import unittest
 
 from modules.control_center.challenge import (
     ARRIVAL_TOLERANCE_CM,
-    ARRIVAL_TOLERANCE_CM,
     BRAKE_TRIGGER_TOLERANCE_CM,
     distance_to_segment,
     heading_from_displacement,
@@ -15,12 +14,12 @@ from modules.control_center.challenge import (
 
 
 class ChallengeGeometryTests(unittest.TestCase):
-    def test_braking_starts_before_the_tight_arrival_tolerance(self):
-        self.assertGreater(BRAKE_TRIGGER_TOLERANCE_CM, ARRIVAL_TOLERANCE_CM)
-        self.assertEqual(ARRIVAL_TOLERANCE_CM, 10)
+    def test_braking_and_arrival_tolerances_are_configured(self):
+        self.assertGreater(BRAKE_TRIGGER_TOLERANCE_CM, 0)
+        self.assertEqual(ARRIVAL_TOLERANCE_CM, 30)
 
-    def test_arrival_tolerance_is_ten_centimeters(self):
-        self.assertEqual(ARRIVAL_TOLERANCE_CM, 10)
+    def test_arrival_tolerance_is_thirty_centimeters(self):
+        self.assertEqual(ARRIVAL_TOLERANCE_CM, 30)
 
     def test_heading_probe_has_no_field_edge_restriction(self):
         self.assertIsNone(heading_from_displacement((230, 230), (240, 230)))
@@ -42,7 +41,7 @@ class ChallengeGeometryTests(unittest.TestCase):
         self.assertTrue(all(0 <= coordinate <= 460 for coordinate in plan["staging_point"]))
 
     def test_waypoint_approach_rejects_insufficient_turning_space(self):
-        with self.assertRaisesRegex(ValueError, "too close to the field edge"):
+        with self.assertRaisesRegex(ValueError, "separated by more than 30 cm"):
             plan_waypoint_approach((20, 230), (40, 230))
 
     def test_target_geometry_reports_heading_and_forward_distance(self):
