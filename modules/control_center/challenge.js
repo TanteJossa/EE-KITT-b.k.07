@@ -1,12 +1,11 @@
 let challengePollInFlight = false;
 let lastChallengeState = "idle";
 let simChallenge = null;
-let simChallengeTimer = null;
 let simChallengeBusy = false;
 const REVERSE_BRAKE_DURATION_MS = 500;
 
 function challengeWrapAngle(angle) {
-    return (angle + Math.PI) % (2 * Math.PI) - Math.PI;
+    return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 function challengeActive(state) {
@@ -68,7 +67,8 @@ function challengeStopSimulation(message = "Challenge stopped.") {
 }
 
 async function advanceSimulationChallenge(throttle, steer) {
-    if (!motion) return null;
+    const route = simChallenge;
+    if (!motion || !route) return null;
     const result = await command("motion", {
         state: motion,
         dt: .1,
@@ -77,6 +77,7 @@ async function advanceSimulationChallenge(throttle, steer) {
         steer,
         sample: false,
     });
+    if (simChallenge !== route) return null;
     motion = result.state;
     [x, y] = motion.xy;
     renderMotion(result);
@@ -91,7 +92,7 @@ async function runSimulationChallenge() {
     const target = route.targets[route.waypointIndex];
 
     if (route.phase === "wait") {
-        await advanceSimulationChallenge(0, 0);
+        if (!await advanceSimulationChallenge(0, 0)) return;
         const remaining = (route.waitUntil - now) / 1000;
         const distance = Math.hypot(target[0] - motion.xy[0], target[1] - motion.xy[1]);
         challengeStatus("waypoint_wait",
@@ -103,7 +104,7 @@ async function runSimulationChallenge() {
     }
 
     if (route.phase === "reverse") {
-        await advanceSimulationChallenge(-1, 0);
+        if (!await advanceSimulationChallenge(-1, 0)) return;
         const distance = Math.hypot(target[0] - motion.xy[0], target[1] - motion.xy[1]);
         challengeStatus("reverse_braking",
             "Applying active reverse braking near the destination.",
@@ -117,11 +118,11 @@ async function runSimulationChallenge() {
     }
 
     if (route.phase === "braking") {
-        await advanceSimulationChallenge(0, 0);
+        if (!await advanceSimulationChallenge(0, 0)) return;
         const distance = Math.hypot(target[0] - motion.xy[0], target[1] - motion.xy[1]);
         challengeStatus("braking", "Checking that the simulated car has stopped.",
             {distance_cm: distance, speed_mps: motion.speed});
-        if (motion.speed <= .05 && now - route.brakingSince >= 500) {
+        if (Math.abs(motion.speed) <= .05 && now - route.brakingSince >= 500) {
             if (distance <= 10) {
                 if (route.waypointIndex === 0 && route.targets.length === 2) {
                     route.waypointIndex = 1;
@@ -134,6 +135,7 @@ async function runSimulationChallenge() {
                     `Challenge ${route.type} complete. The simulated car is within 10 cm.`);
                 clearInterval(simChallengeTimer);
                 simChallengeTimer = null;
+                simChallenge = null;
                 simChallengeBusy = false;
                 updateChallengeControls();
                 return;
@@ -144,8 +146,7 @@ async function runSimulationChallenge() {
         return;
     }
 
-    await advanceSimulationChallenge(1, 0);
-    let distance = Math.hypot(target[0] - motion.xy[0], target[1] - motion.xy[1]);
+    const distance = Math.hypot(target[0] - motion.xy[0], target[1] - motion.xy[1]);
     if (motion.xy[0] <= 1 || motion.xy[0] >= 459
             || motion.xy[1] <= 1 || motion.xy[1] >= 459) {
         route.phase = "reverse";
@@ -177,8 +178,8 @@ async function runSimulationChallenge() {
         return;
     }
 
-    let steer = Math.abs(error) > Math.PI / 18 ? (error > 0 ? 1 : -1) : 0;
-    if (steer) await advanceSimulationChallenge(1, steer);
+    const steer = Math.abs(error) > Math.PI / 18 ? (error > 0 ? 1 : -1) : 0;
+    if (!await advanceSimulationChallenge(1, steer)) return;
     const headingError = Math.abs(challengeWrapAngle(desiredHeading - motion.heading));
     challengeStatus(headingError > Math.PI / 18 ? "correcting" : "driving",
         headingError > Math.PI / 18
@@ -196,6 +197,13 @@ function updateChallengeControls() {
     get("challenge-map-target-label").hidden = type !== "B";
     get("challenge-destination-label").textContent = type === "B"
         ? "Destination 2 (10-second stop, cm)" : "Destination (cm)";
+    get("challenge-map-target").disabled = busy || active;
+    get("challenge-instructions").textContent = (type === "B"
+        ? "Select a destination and click the field. KITT stops at destination 2 for 10 seconds before continuing to destination 3."
+        : "Click the field or enter the destination above.")
+        + (mode.value === "real"
+            ? " Connect the car, select a five-channel microphone and leave room for the heading probe."
+            : "");
     get("challenge-start").textContent = `Start Challenge ${type}`;
     const hardwareReady = mode.value === "sim"
         || (Boolean(token) && Boolean(get("input").value));
@@ -257,19 +265,10 @@ get("challenge-start").onclick = () => run("Starting challenge…", async () => 
         if (!motion) throw new Error("Reset or place the simulated car before starting.");
         let stagingPoint = null;
         if (route.type === "B") {
-            const waypoint = route.targets[0];
-            const destination = route.targets[1];
-            const dx = destination[0] - waypoint[0];
-            const dy = destination[1] - waypoint[1];
-            const length = Math.hypot(dx, dy);
-            if (length <= 10) throw new Error("Destinations 2 and 3 must be separated.");
-            stagingPoint = [
-                waypoint[0] - 247.5 * dx / length,
-                waypoint[1] - 247.5 * dy / length,
-            ];
-            if (stagingPoint.some(coordinate => coordinate < 0 || coordinate > 460))
-                throw new Error("The 110 cm-radius approach from destination 2 leaves the field.");
+            const approach = await command("challenge-approach", {targets: route.targets});
+            stagingPoint = approach.staging_point;
         }
+        revision++; // Ignore any manual motion response still in flight.
         simChallenge = {
             type: route.type,
             targets: route.targets,

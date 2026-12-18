@@ -1,4 +1,5 @@
 const freshPose = xy => ({xy, heading:Math.PI/2, speed:0, direction:1, active:false, target:false, delay:0});
+let simChallengeTimer = null;
 let motion = freshPose([x,y]);
 let simOffset = [0,0];
 let lateralError = [0,0];
@@ -224,7 +225,7 @@ async function tick() {
         const dt = Math.min(.25, Math.max(.001,(now-lastTick)/1000));
         // console.log(now, lastTick, dt);
         lastTick = now;
-        if (!motion || document.hidden) return;
+        if (!motion || document.hidden || simChallengeTimer !== null) return;
         const sim = mode.value === "sim";
         const active=new Set(Array.from(keys,k=>directions[k]));
         const throttle=Number(active.has("forward"))-Number(active.has("reverse"));

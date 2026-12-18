@@ -41,16 +41,10 @@ def model_from(state):
 def advance(model, throttle, steer, seconds):
     # Short steps keep the turn curved at forward and reverse speeds.
     count = max(1, ceil(seconds / .025))
-    # print(seconds, count, seconds/count)
+    # Signed velocity already reverses both displacement and yaw.
+    radius = steer * TURN_RADIUS_M if steer else float("inf")
     for _ in range(count):
-        direction = 1 if model.velocity >= 0 else -1
-        if throttle and throttle != direction and model.velocity < .01:
-            model.orientation += pi
-            direction = throttle
-            # print(throttle, direction, model.orientation)
-        radius = direction * steer * TURN_RADIUS_M if steer else float("inf")
-        # print(direction, radius, throttle)
-        model.update(throttle == direction, radius, seconds/count)
+        model.update(throttle, radius, seconds/count)
         bounded = np.clip(model.position, 0, 4.60)
         # print(model.position, bounded)
         if not np.array_equal(bounded, model.position):
