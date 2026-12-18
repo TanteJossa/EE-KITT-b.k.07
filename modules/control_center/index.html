@@ -137,6 +137,7 @@
                         <circle id="raw-fix" r="12" fill="none" stroke="#713c91" stroke-width="2"
                                 visibility="hidden" pointer-events="none"/>
                         <circle id="challenge-target" cx="-100" cy="-100" r="10" fill="none" stroke="#c62828" stroke-width="2"/>
+                        <circle id="challenge-target3" cx="-100" cy="-100" r="10" fill="none" stroke="#245fbd" stroke-width="2"/>
                         <!-- <path d="M180 230 h100" stroke="red" stroke-dasharray="5 5"/> -->
                         <path id="car" d="M 9 0 L -6 -5 L -4 0 L -6 5 Z" fill="#186545" hidden/>
                     </svg>
@@ -200,18 +201,32 @@
                         <fieldset>
                             <legend>Challenge</legend>
                             <label><input type="radio" name="challenge-type" value="A" checked> A · Drive to destination</label>
-                            <label><input type="radio" name="challenge-type" value="B" disabled> B · Waypoint (not implemented)</label>
+                            <label><input type="radio" name="challenge-type" value="B"> B · Three-point route</label>
                             <label><input type="radio" name="challenge-type" value="C" disabled> C · Obstacle (not implemented)</label>
                             <label><input type="radio" name="challenge-type" value="D" disabled> D · Obstacle (not implemented)</label>
                         </fieldset>
                         <fieldset>
-                            <legend>Destination (cm)</legend>
+                            <legend id="challenge-destination-label">Destination (cm)</legend>
                             <div class="controls">
                                 <label>X <input id="challenge-x" type="number" min="0" max="460" value="400"></label>
                                 <label>Y <input id="challenge-y" type="number" min="0" max="460" value="100"></label>
                             </div>
                         </fieldset>
-                        <p>Place KITT at its known starting point on the field edge, facing into the field. Connect the car and select a five-channel microphone input. Click the field or enter the destination above.</p>
+                        <fieldset id="challenge-destination3" hidden>
+                            <legend>Destination 3 (cm)</legend>
+                            <div class="controls">
+                                <label>X <input id="challenge-x3" type="number" min="0" max="460" value="450"></label>
+                                <label>Y <input id="challenge-y3" type="number" min="0" max="460" value="50"></label>
+                            </div>
+                        </fieldset>
+                        <label id="challenge-map-target-label" hidden>
+                            Field click sets
+                            <select id="challenge-map-target">
+                                <option value="2">Destination 2</option>
+                                <option value="3">Destination 3</option>
+                            </select>
+                        </label>
+                        <p>Place KITT with clear space ahead for a short heading probe. Connect the car and select a five-channel microphone input.</p>
                         <div class="controls">
                             <button id="challenge-start">Start Challenge A</button>
                             <button id="challenge-stop" disabled>Stop challenge</button>
