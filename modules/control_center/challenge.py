@@ -94,7 +94,7 @@ def predict_steering_duration(model, angle_error, steer):
     starting_heading = forecast.orientation
     elapsed = 0.0
     while elapsed < 30:
-        advance(forecast, 1, 1, steer, MODEL_STEP_S)
+        advance(forecast, 1, steer, MODEL_STEP_S)
         elapsed += MODEL_STEP_S
         turned = steer * (forecast.orientation - starting_heading)
         if turned >= target_rotation:

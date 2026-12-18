@@ -326,7 +326,7 @@ class Controls:
                 model_throttle = 0 if command_throttle < 0 else command_throttle
                 while model_elapsed > 0:
                     step = min(.025, model_elapsed)
-                    advance(model, 1, model_throttle, command_steer, step)
+                    advance(model, model_throttle, command_steer, step)
                     model_elapsed -= step
 
                 tracking = self.track.snapshot()
